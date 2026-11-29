@@ -1,21 +1,42 @@
 package io.github.derusto.gocasa.display
 
+import android.Manifest
 import android.app.Activity
 import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.View
 import android.view.WindowManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import io.github.derusto.gocasa.display.camerawake.CameraWakeAction
+import io.github.derusto.gocasa.display.camerawake.CameraWakeService
+import io.github.derusto.gocasa.display.camerawake.cameraWakeAction
 
 class WallActivity : Activity() {
     private lateinit var settings: WallSettings
     private lateinit var webView: WebView
     private lateinit var blackOverlay: View
+    private var page: WallPage? = null
+
+    // The page's last cameraWake, null until it has sent a state.
+    private var cameraWake: Boolean? = null
+    private var visible = false
+
+    // A Camera wake launched the Wall; tell the page once the screen is on.
+    private var wakePending = false
+    private val screenOn = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = sendPendingWake()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,9 +61,45 @@ class WallActivity : Activity() {
 
         val serverUrl = settings.serverUrl
         WallBridge.originOf(Uri.parse(serverUrl))?.let { origin ->
-            WallBridge.install(webView, origin, ::showState)
+            page = WallBridge.install(webView, origin, ::showState)
         }
         webView.loadUrl(serverUrl)
+        registerReceiver(screenOn, IntentFilter(Intent.ACTION_SCREEN_ON))
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // A Wall that was just created has no page yet to tell; the page it loads starts awake.
+        if (intent.action == ACTION_CAMERA_WAKE) {
+            wakePending = true
+            sendPendingWake()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        updateCameraWake()
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
+    }
+
+    private fun sendPendingWake() {
+        if (!wakePending || !getSystemService(PowerManager::class.java).isInteractive) return
+        wakePending = false
+        if (cameraWake == true) page?.sendWake()
+    }
+
+    private fun updateCameraWake() {
+        val permitted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        when (cameraWakeAction(cameraWake, visible, permitted)) {
+            CameraWakeAction.START -> CameraWakeService.start(this)
+            CameraWakeAction.STOP -> CameraWakeService.stop(this)
+            CameraWakeAction.NONE -> Unit
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -59,6 +116,9 @@ class WallActivity : Activity() {
     }
 
     private fun showState(state: WallState) {
+        cameraWake = state.cameraWake
+        updateCameraWake()
+
         // GoCasa's dim clock has a full-page wake link. Keep it tappable.
         val useOverlay = state.screen == WallScreen.NIGHT_BLACK && !tryLockScreen()
         blackOverlay.visibility = if (useOverlay) View.VISIBLE else View.GONE
@@ -90,8 +150,14 @@ class WallActivity : Activity() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(screenOn)
         (webView.parent as FrameLayout).removeView(webView)
         webView.destroy()
         super.onDestroy()
+    }
+
+    companion object {
+        /** The Camera wake service's launch of the Wall. */
+        const val ACTION_CAMERA_WAKE = "io.github.derusto.gocasa.display.CAMERA_WAKE"
     }
 }

@@ -2,6 +2,7 @@ package io.github.derusto.gocasa.display
 
 import android.net.Uri
 import android.webkit.WebView
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONException
@@ -31,17 +32,35 @@ internal data class WallState(val screen: WallScreen, val cameraWake: Boolean) {
     }
 }
 
+/** The app's side of the Bridge to the page that is loaded now. */
+internal class WallPage {
+    // The reply channel of the page that last sent a message. GoCasa sends `state` after every
+    // load, so this is the page on screen. Main thread only.
+    internal var replyProxy: JavaScriptReplyProxy? = null
+
+    /** Tells the page there was a Camera wake. Dropped if no page has spoken yet. */
+    fun sendWake() {
+        replyProxy?.postMessage(WAKE_MESSAGE)
+    }
+
+    companion object {
+        const val WAKE_MESSAGE = """{"type":"wake"}"""
+    }
+}
+
 internal object WallBridge {
     private const val TRANSPORT = "gocasaDisplayTransport"
 
-    fun install(webView: WebView, origin: String, onState: (WallState) -> Unit) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+    fun install(webView: WebView, origin: String, onState: (WallState) -> Unit): WallPage? {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return null
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return null
 
+        val page = WallPage()
         val allowedOrigins = setOf(origin)
         WebViewCompat.addWebMessageListener(webView, TRANSPORT, allowedOrigins) {
-                _, message, sourceOrigin, isMainFrame, _ ->
+                _, message, sourceOrigin, isMainFrame, replyProxy ->
             if (isMainFrame && originOf(sourceOrigin) == origin) {
+                page.replyProxy = replyProxy
                 message.data?.let(WallState::fromMessage)?.let(onState)
             }
         }
@@ -67,6 +86,7 @@ internal object WallBridge {
             """.trimIndent(),
             allowedOrigins,
         )
+        return page
     }
 
     fun originOf(uri: Uri): String? {
