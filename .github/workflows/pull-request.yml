@@ -1,0 +1,56 @@
+name: Pull request
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: APK build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build unsigned debug APK
+        run: ./gradlew assembleDebug
+      - name: Unit tests
+        run: ./gradlew test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gocasa-display-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+
+  extension:
+    name: Extension build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: extension-tests/package-lock.json
+      - name: Install test dependencies
+        working-directory: extension-tests
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Load unpacked test
+        working-directory: extension-tests
+        run: npm test
+      - name: Zip unsigned extension
+        working-directory: extension
+        run: zip -r ../gocasa-display-extension.zip .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gocasa-display-extension
+          path: gocasa-display-extension.zip
