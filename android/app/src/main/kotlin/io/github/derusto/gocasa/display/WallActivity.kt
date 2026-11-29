@@ -12,6 +12,7 @@ import android.view.View
 import android.view.WindowManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -76,8 +77,7 @@ class WallActivity : Activity() {
         // The Bridge is tied to one origin, so a new origin reopens the Wall from scratch.
         if (originOf(server) != originOf(shownServer)) return recreate()
         shownServer = server
-        webView.visibility = View.VISIBLE
-        webView.loadUrl(server.url)
+        webView.loadUrl(server.url) // Shown again once the page loads.
     }
 
     private fun originOf(server: SavedServer?) = server?.let { WallBridge.originOf(Uri.parse(it.url)) }
@@ -94,15 +94,25 @@ class WallActivity : Activity() {
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (!request.isForMainFrame) return
+            if (request.isForMainFrame) loadFailed(view)
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            // A proxy in front of a stopped GoCasa answers 502, 503 or 504.
+            if (request.isForMainFrame && response.statusCode >= 500) loadFailed(view)
+        }
+
+        private fun loadFailed(view: WebView) {
             failed = true
-            // Hide the WebView's own error page while the Wall reconnects.
+            // Hide the error page while the Wall reconnects.
             view.visibility = View.INVISIBLE
             recovery.loadFailed()
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
-            if (!failed) recovery.loaded()
+            if (failed) return
+            view.visibility = View.VISIBLE
+            recovery.loaded()
         }
     }
 

@@ -36,10 +36,11 @@ class HealthCheckTest {
     }
 
     @Test
-    fun anUnhealthyGoCasaDoesNotPass() {
+    fun aServerErrorCountsAsUnreachableNotAsSomethingElse() {
+        // GoCasa answers 503 while its database doesn't; a proxy answers 502 while GoCasa is down.
         answer("/healthz", 503, "starting")
         server.start()
-        assertEquals(HealthCheck.Result.NOT_GOCASA, HealthCheck.check(url))
+        assertEquals(HealthCheck.Result.UNREACHABLE, HealthCheck.check(url))
     }
 
     @Test

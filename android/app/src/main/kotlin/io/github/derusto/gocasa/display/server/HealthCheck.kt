@@ -21,7 +21,12 @@ internal object HealthCheck {
             connection.readTimeout = TIMEOUT_MS
             connection.instanceFollowRedirects = false
             connection.useCaches = false
-            if (connection.responseCode == HttpURLConnection.HTTP_OK) Result.OK else Result.NOT_GOCASA
+            when (connection.responseCode) {
+                HttpURLConnection.HTTP_OK -> Result.OK
+                // A GoCasa whose database is down, or a proxy in front of a stopped GoCasa.
+                in 500..599 -> Result.UNREACHABLE
+                else -> Result.NOT_GOCASA
+            }
         } catch (_: IOException) {
             Result.UNREACHABLE
         } finally {

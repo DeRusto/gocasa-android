@@ -50,7 +50,8 @@ internal class ServerRecovery(
         }, centered())
         retrying = TextView(activity).apply {
             setTextColor(Color.LTGRAY)
-            setPadding(0, 24, 0, 48)
+            val dp = activity.resources.displayMetrics.density
+            setPadding(0, (12 * dp).toInt(), 0, (24 * dp).toInt())
         }.also { addView(it, centered()) }
         addView(Button(activity).apply {
             text = activity.getString(R.string.unreachable_pick_again)

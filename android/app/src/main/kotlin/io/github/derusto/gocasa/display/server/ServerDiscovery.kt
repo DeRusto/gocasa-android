@@ -171,8 +171,12 @@ internal class ServerDiscovery(context: Context, private val onChange: (List<Fou
                 }
                 discovery.start()
             }
-            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-            Handler(Looper.getMainLooper()).post { discovery.stop() }
+            try {
+                latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            } finally {
+                // Runs after the start above, even when the wait is interrupted.
+                Handler(Looper.getMainLooper()).post { discovery.stop() }
+            }
             return url.get()
         }
     }

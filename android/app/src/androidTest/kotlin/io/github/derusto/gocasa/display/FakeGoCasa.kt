@@ -19,6 +19,9 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
     val port get() = socket.localPort
     var name: String = requestedName
         private set
+
+    /** While true, every request gets the 502 a proxy gives in front of a stopped GoCasa. */
+    @Volatile var down = false
     private val registration = object : NsdManager.RegistrationListener {
         val registered = CountDownLatch(1)
 
@@ -53,7 +56,10 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
             thread(isDaemon = true) {
                 client.use {
                     val requestLine = it.getInputStream().bufferedReader().readLine().orEmpty()
-                    val body = if (requestLine.startsWith("GET /healthz ")) {
+                    val status = if (down) "502 Bad Gateway" else "200 OK"
+                    val body = if (down) {
+                        "proxy error"
+                    } else if (requestLine.startsWith("GET /healthz ")) {
                         "ok\n"
                     } else {
                         "<!doctype html><title>$name</title><body style=\"background:#fff;font:32px sans-serif\"><h1>$name on port $port</h1>"
@@ -61,7 +67,7 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
                     val type = if (body == "ok\n") "text/plain" else "text/html"
                     val bytes = body.toByteArray()
                     it.getOutputStream().write(
-                        ("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\n" +
+                        ("HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\n" +
                             "Connection: close\r\n\r\n").toByteArray() + bytes,
                     )
                 }

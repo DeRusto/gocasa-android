@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.Button
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -79,6 +80,20 @@ class ServerDiscoveryDeviceTest {
         val wall = launch(WallActivity::class.java)
         assertTrue(waitFor(wall, 30_000) { shownText(it, "Can't reach GoCasa") && shownText(it, "Trying GoCasa Gone again…") })
         screenshot("wall-cant-reach")
+    }
+
+    @Test
+    fun cantReachKeepsRetryingAManualServerBehindAProxyUntilItAnswers() {
+        val proxied = advertise("GoCasa Proxied", "v1.2.0").apply { down = true }
+        settings.savedServer = SavedServer(null, "http://127.0.0.1:${proxied.port}/")
+        val wall = launch(WallActivity::class.java)
+        assertTrue("502 shows Can't reach", waitFor(wall, 30_000) { shownText(it, "Can't reach GoCasa") })
+
+        proxied.down = false
+        assertTrue("the retry brings the Wall back", waitFor(wall, 30_000) { root ->
+            !shownText(root, "Can't reach GoCasa") && find(root) { it is WebView && it.isShown } != null
+        })
+        assertEquals(SavedServer(null, "http://127.0.0.1:${proxied.port}/"), settings.savedServer)
     }
 
     private fun advertise(name: String, ver: String) = FakeGoCasa(context, name, ver).also { servers += it }

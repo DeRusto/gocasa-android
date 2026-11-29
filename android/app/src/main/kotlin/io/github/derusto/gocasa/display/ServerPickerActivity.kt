@@ -148,6 +148,7 @@ class ServerPickerActivity : Activity() {
     }
 
     private fun checkAddress() {
+        if (!checkButton.isEnabled) return // A check is already running.
         val url = ServerAddress.fromUserInput(addressField.text.toString())
             ?: return showAddressMessage(getString(R.string.picker_not_an_address))
         checkButton.isEnabled = false
