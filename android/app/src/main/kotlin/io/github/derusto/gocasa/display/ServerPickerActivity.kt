@@ -161,6 +161,7 @@ class ServerPickerActivity : Activity() {
                 when (result) {
                     HealthCheck.Result.OK -> connect(SavedServer(null, url))
                     HealthCheck.Result.NOT_GOCASA -> showAddressMessage(getString(R.string.picker_not_gocasa, url))
+                    HealthCheck.Result.REDIRECTED -> showAddressMessage(getString(R.string.picker_redirected, url))
                     HealthCheck.Result.UNREACHABLE -> showAddressMessage(getString(R.string.picker_unreachable, url))
                 }
             }

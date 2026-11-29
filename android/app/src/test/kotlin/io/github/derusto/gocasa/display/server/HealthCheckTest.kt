@@ -44,6 +44,17 @@ class HealthCheckTest {
     }
 
     @Test
+    fun aRedirectMeansTheFullAddressIsNeeded() {
+        server.createContext("/healthz") { exchange ->
+            exchange.responseHeaders.add("Location", "https://gocasa.example.com/healthz")
+            exchange.sendResponseHeaders(301, -1)
+            exchange.close()
+        }
+        server.start()
+        assertEquals(HealthCheck.Result.REDIRECTED, HealthCheck.check(url))
+    }
+
+    @Test
     fun nothingListeningIsUnreachable() {
         server.start()
         val closedUrl = url

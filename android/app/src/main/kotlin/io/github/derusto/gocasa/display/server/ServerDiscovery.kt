@@ -173,6 +173,9 @@ internal class ServerDiscovery(context: Context, private val onChange: (List<Fou
             }
             try {
                 latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                // The Wall closed while waiting: give up quietly.
+                Thread.currentThread().interrupt()
             } finally {
                 // Runs after the start above, even when the wait is interrupted.
                 Handler(Looper.getMainLooper()).post { discovery.stop() }

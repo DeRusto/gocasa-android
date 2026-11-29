@@ -1,7 +1,6 @@
 package io.github.derusto.gocasa.display.server
 
 import java.net.Inet4Address
-import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
 import java.net.URISyntaxException
@@ -45,9 +44,9 @@ internal object ServerAddress {
         return "http://$host:$port/"
     }
 
-    /** The address to open from those a service resolved to: IPv4 first, never link-local IPv6. */
+    /** The address to open from those a service resolved to: IPv4 first, never a link-local one. */
     fun preferredAddress(addresses: List<InetAddress>): String? {
-        val usable = addresses.filterNot { it is Inet6Address && it.isLinkLocalAddress }
+        val usable = addresses.filterNot { it.isLinkLocalAddress }
         return (usable.firstOrNull { it is Inet4Address } ?: usable.firstOrNull())?.hostAddress
     }
 

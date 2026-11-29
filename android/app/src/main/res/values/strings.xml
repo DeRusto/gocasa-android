@@ -13,6 +13,7 @@
     <string name="picker_not_an_address">Type an address like 192.168.1.20, gocasa.local:8080 or http://gocasa.lan.</string>
     <string name="picker_unreachable">Couldn\'t reach %1$s. Check the address and that GoCasa is running.</string>
     <string name="picker_not_gocasa">%1$s answered, but it isn\'t GoCasa.</string>
+    <string name="picker_redirected">%1$s sends GoCasa somewhere else. Type its full address, such as https://casa.example.com.</string>
     <string name="unreachable_title">Can\'t reach GoCasa</string>
     <string name="unreachable_retrying">Trying %1$s again…</string>
     <string name="unreachable_pick_again">Pick again</string>

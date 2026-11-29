@@ -53,6 +53,9 @@ class ServerAddressTest {
         assertEquals("fd00:0:0:0:0:0:0:20", pick("fe80::1", "fd00::20"))
         // A link-local IPv6 address needs its interface, which a URL can't carry.
         assertNull(pick("fe80::1"))
+        // So does a self-assigned IPv4 address; any routable one is better.
+        assertEquals("fd00:0:0:0:0:0:0:20", pick("169.254.7.1", "fd00::20"))
+        assertNull(pick("169.254.7.1"))
         assertNull(pick())
     }
 
