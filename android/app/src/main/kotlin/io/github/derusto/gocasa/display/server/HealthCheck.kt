@@ -1,0 +1,31 @@
+package io.github.derusto.gocasa.display.server
+
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** `GET /healthz`, which a server must pass before the Display app saves it. Blocks: call off the main thread. */
+internal object HealthCheck {
+    enum class Result { OK, NOT_GOCASA, UNREACHABLE }
+
+    private const val TIMEOUT_MS = 5_000
+
+    fun check(serverUrl: String): Result {
+        val connection = try {
+            URL(ServerAddress.healthzOf(serverUrl)).openConnection() as HttpURLConnection
+        } catch (_: IOException) {
+            return Result.UNREACHABLE
+        }
+        return try {
+            connection.connectTimeout = TIMEOUT_MS
+            connection.readTimeout = TIMEOUT_MS
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            if (connection.responseCode == HttpURLConnection.HTTP_OK) Result.OK else Result.NOT_GOCASA
+        } catch (_: IOException) {
+            Result.UNREACHABLE
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
