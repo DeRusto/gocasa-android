@@ -8,6 +8,7 @@
     "service_worker": "service-worker.js"
   },
   "permissions": [
+    "offscreen",
     "power",
     "scripting",
     "storage"
