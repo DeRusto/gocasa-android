@@ -9,18 +9,23 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
 import android.view.View
 import android.view.WindowManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import io.github.derusto.gocasa.display.camerawake.CameraWakeAction
 import io.github.derusto.gocasa.display.camerawake.CameraWakeService
 import io.github.derusto.gocasa.display.camerawake.cameraWakeAction
+import io.github.derusto.gocasa.display.server.SavedServer
 
 class WallActivity : Activity() {
     private lateinit var settings: WallSettings
@@ -41,6 +46,8 @@ class WallActivity : Activity() {
     private val screenOn = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = sendPendingWake()
     }
+    private lateinit var recovery: ServerRecovery
+    private var shownServer: SavedServer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,7 +56,8 @@ class WallActivity : Activity() {
 
         settings = WallSettings(this)
         webView = WebView(this).apply {
-            webViewClient = WebViewClient()
+            webViewClient = WallWebViewClient()
+            setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
         }
@@ -58,20 +66,83 @@ class WallActivity : Activity() {
             visibility = View.GONE
             isClickable = true // Consume touches while Night mode shows the black screen.
         }
+        recovery = ServerRecovery(this, settings, ::load, ::pickServer)
         setContentView(FrameLayout(this).apply {
             addView(webView, FrameLayout.LayoutParams(-1, -1))
+            addView(recovery.cantReachScreen, FrameLayout.LayoutParams(-1, -1))
             addView(blackOverlay, FrameLayout.LayoutParams(-1, -1))
         })
 
-        val serverUrl = settings.serverUrl
-        WallBridge.originOf(Uri.parse(serverUrl))?.let { origin ->
-            page = WallBridge.install(webView, origin, ::showState)
-        }
-        webView.loadUrl(serverUrl)
         registerReceiver(screenOn, IntentFilter(Intent.ACTION_SCREEN_ON))
         CameraWakeService.wallListener = onCameraWake
         // A Wall the wake had to create. Not again after a rotation.
         if (savedInstanceState == null && intent.action == ACTION_CAMERA_WAKE) onCameraWake()
+
+        // Without a server, onResume opens the picker.
+        val server = settings.savedServer ?: return
+        shownServer = server
+        originOf(server)?.let { origin ->
+            page = WallBridge.install(webView, origin, ::showState)
+        }
+        webView.loadUrl(server.url)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent) // onResume follows and shows a newly picked server.
+    }
+
+    override fun onResume() {
+        super.onResume()
+        reopenIfServerChanged()
+    }
+
+    private fun reopenIfServerChanged() {
+        val server = settings.savedServer ?: return pickServer()
+        if (server != shownServer) load(server)
+    }
+
+    private fun load(server: SavedServer) {
+        // The Bridge is tied to one origin, so a new origin reopens the Wall from scratch.
+        if (originOf(server) != originOf(shownServer)) return recreate()
+        shownServer = server
+        webView.loadUrl(server.url) // Shown again once the page loads.
+    }
+
+    private fun originOf(server: SavedServer?) = server?.let { WallBridge.originOf(Uri.parse(it.url)) }
+
+    private fun pickServer() {
+        startActivity(Intent(this, ServerPickerActivity::class.java))
+    }
+
+    private inner class WallWebViewClient : WebViewClient() {
+        private var failed = false
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            failed = false
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) loadFailed(view)
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            // A proxy in front of a stopped GoCasa answers 502, 503 or 504.
+            if (request.isForMainFrame && response.statusCode >= 500) loadFailed(view)
+        }
+
+        private fun loadFailed(view: WebView) {
+            failed = true
+            // Hide the error page while the Wall reconnects.
+            view.visibility = View.INVISIBLE
+            recovery.loadFailed()
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            if (failed) return
+            view.visibility = View.VISIBLE
+            recovery.loaded()
+        }
     }
 
     override fun onStart() {
@@ -154,6 +225,7 @@ class WallActivity : Activity() {
     override fun onDestroy() {
         unregisterReceiver(screenOn)
         if (CameraWakeService.wallListener === onCameraWake) CameraWakeService.wallListener = null
+        recovery.stop()
         (webView.parent as FrameLayout).removeView(webView)
         webView.destroy()
         super.onDestroy()

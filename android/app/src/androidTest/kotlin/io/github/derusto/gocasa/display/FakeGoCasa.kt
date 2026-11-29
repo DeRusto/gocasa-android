@@ -1,0 +1,82 @@
+package io.github.derusto.gocasa.display
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import java.io.Closeable
+import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+/**
+ * A stand-in GoCasa on this device: answers `/healthz` and serves a page naming itself, and
+ * advertises `_gocasa._tcp` with NsdManager under [requestedName].
+ */
+internal class FakeGoCasa(context: Context, requestedName: String, ver: String) : Closeable {
+    private val socket = ServerSocket(0)
+    private val nsd = context.getSystemService(NsdManager::class.java)
+    val port get() = socket.localPort
+    var name: String = requestedName
+        private set
+
+    /** While true, every request gets the 502 a proxy gives in front of a stopped GoCasa. */
+    @Volatile var down = false
+    private val registration = object : NsdManager.RegistrationListener {
+        val registered = CountDownLatch(1)
+
+        override fun onServiceRegistered(info: NsdServiceInfo) {
+            name = info.serviceName
+            registered.countDown()
+        }
+
+        override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) =
+            error("Couldn't advertise $requestedName: $errorCode")
+
+        override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
+        override fun onUnregistrationFailed(info: NsdServiceInfo, errorCode: Int) = Unit
+    }
+
+    init {
+        thread(isDaemon = true) { serve() }
+        val info = NsdServiceInfo().apply {
+            serviceName = requestedName
+            serviceType = "_gocasa._tcp"
+            port = socket.localPort
+            setAttribute("txtvers", "1")
+            setAttribute("ver", ver)
+        }
+        nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registration)
+        check(registration.registered.await(10, TimeUnit.SECONDS)) { "$requestedName wasn't advertised" }
+    }
+
+    private fun serve() {
+        while (!socket.isClosed) {
+            val client = runCatching { socket.accept() }.getOrNull() ?: return
+            thread(isDaemon = true) {
+                client.use {
+                    val requestLine = it.getInputStream().bufferedReader().readLine().orEmpty()
+                    val status = if (down) "502 Bad Gateway" else "200 OK"
+                    val body = if (down) {
+                        "proxy error"
+                    } else if (requestLine.startsWith("GET /healthz ")) {
+                        "ok\n"
+                    } else {
+                        "<!doctype html><title>$name</title><body style=\"background:#fff;font:32px sans-serif\"><h1>$name on port $port</h1>"
+                    }
+                    val type = if (body == "ok\n") "text/plain" else "text/html"
+                    val bytes = body.toByteArray()
+                    it.getOutputStream().write(
+                        ("HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray() + bytes,
+                    )
+                }
+            }
+        }
+    }
+
+    override fun close() {
+        runCatching { nsd.unregisterService(registration) }
+        socket.close()
+    }
+}
