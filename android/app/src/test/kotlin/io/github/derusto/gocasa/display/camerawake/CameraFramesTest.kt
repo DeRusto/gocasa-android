@@ -89,4 +89,21 @@ class CameraFramesTest {
         assertFalse(gate.accept(1_499L))
         assertTrue(gate.accept(1_500L))
     }
+
+    @Test
+    fun keepsTwoFramesASecondFromACameraThatDoesNotDivideEvenly() {
+        // A 30 fps camera: frames every 33 ms, so none lands exactly on a half second.
+        val gate = FrameRateGate()
+        val accepted = (0L until 60_000L step 33L).count { gate.accept(it) }
+        assertEquals(120, accepted)
+    }
+
+    @Test
+    fun startsTheRateOverAfterAGapInFrames() {
+        val gate = FrameRateGate()
+        assertTrue(gate.accept(0L))
+        assertTrue(gate.accept(10_000L))
+        assertFalse(gate.accept(10_100L))
+        assertTrue(gate.accept(10_500L))
+    }
 }

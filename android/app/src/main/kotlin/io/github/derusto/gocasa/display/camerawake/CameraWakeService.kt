@@ -129,7 +129,7 @@ class CameraWakeService : Service() {
             return retryLater(CameraWakeState.NO_CAMERA, "can't read the cameras: $e")
         }
 
-        CameraWakeStatusBoard.publish(CameraWakeStatus(CameraWakeState.STARTING))
+        publish(CameraWakeStatus(CameraWakeState.STARTING))
         recovery.onCameraOpened(SystemClock.elapsedRealtime())
         val frames = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2)
         frames.setOnImageAvailableListener({ onImage(it) }, camera)
@@ -207,7 +207,9 @@ class CameraWakeService : Service() {
             val frameDetector = detector ?: CameraWakeDetector(now).also { detector = it }
             frameDetector.wakeSensitivity = WallSettings(this).wakeSensitivity
             val result = frameDetector.onFrame(frame, now)
-            CameraWakeStatusBoard.publish(CameraWakeStatus(CameraWakeState.RUNNING, result.score))
+            // For on-device checks: adb shell setprop log.tag.CameraWake DEBUG
+            if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "frame score ${result.score}")
+            publish(CameraWakeStatus(CameraWakeState.RUNNING, result.score))
             if (result.wake) wakeWall()
         }
     }
@@ -242,8 +244,13 @@ class CameraWakeService : Service() {
         releaseCamera()
         val delay = recovery.onCameraFailed()
         Log.w(TAG, "Camera wake: $why; retrying in ${delay / 1000} s")
-        CameraWakeStatusBoard.publish(CameraWakeStatus(state))
+        publish(CameraWakeStatus(state))
         camera.postDelayed(reopenCamera, delay)
+    }
+
+    private fun publish(status: CameraWakeStatus) {
+        if (status.state != CameraWakeStatusBoard.status.state) Log.i(TAG, "Camera wake is ${status.state}")
+        CameraWakeStatusBoard.publish(status)
     }
 
     private fun releaseCamera() {

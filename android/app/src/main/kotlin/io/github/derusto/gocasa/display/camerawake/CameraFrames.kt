@@ -49,14 +49,19 @@ fun downscaleLuma(plane: ByteArray, width: Int, height: Int, rowStride: Int, pix
 
 private const val MILLIS_BETWEEN_FRAMES = 500L // 2 fps
 
-/** Lets through at most two frames a second of whatever the camera delivers. */
+/**
+ * Lets through two frames a second of whatever the camera delivers. Frames are due every half
+ * second on a fixed schedule, so a camera whose rate doesn't divide evenly still gives 2 fps; after
+ * a gap the schedule starts again from the next frame.
+ */
 class FrameRateGate {
-    private var lastAcceptedAtMillis: Long? = null
+    private var nextDueAtMillis: Long? = null
 
     fun accept(atMillis: Long): Boolean {
-        val last = lastAcceptedAtMillis
-        if (last != null && atMillis - last < MILLIS_BETWEEN_FRAMES) return false
-        lastAcceptedAtMillis = atMillis
+        val due = nextDueAtMillis
+        if (due != null && atMillis < due) return false
+        val onSchedule = due != null && atMillis - due < MILLIS_BETWEEN_FRAMES
+        nextDueAtMillis = (if (onSchedule) due else atMillis) + MILLIS_BETWEEN_FRAMES
         return true
     }
 }
