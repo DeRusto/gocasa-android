@@ -40,6 +40,7 @@ class CameraWakeService : Service() {
     private lateinit var camera: Handler
     private lateinit var cpuWakeLock: PowerManager.WakeLock
     private val recovery = CameraRecovery()
+    private val settings by lazy { WallSettings(this) }
 
     // Touched only on the camera thread.
     private var device: CameraDevice? = null
@@ -205,7 +206,7 @@ class CameraWakeService : Service() {
             val frame = downscaleLuma(bytes, image.width, image.height, luma.rowStride, luma.pixelStride)
 
             val frameDetector = detector ?: CameraWakeDetector(now).also { detector = it }
-            frameDetector.wakeSensitivity = WallSettings(this).wakeSensitivity
+            frameDetector.wakeSensitivity = settings.wakeSensitivity
             val result = frameDetector.onFrame(frame, now)
             // For on-device checks: adb shell setprop log.tag.CameraWake DEBUG
             if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "frame score ${result.score}")

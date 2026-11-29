@@ -1,5 +1,6 @@
 package io.github.derusto.gocasa.display
 
+import android.annotation.SuppressLint
 import android.net.Uri
 import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
@@ -39,6 +40,8 @@ internal class WallPage {
     internal var replyProxy: JavaScriptReplyProxy? = null
 
     /** Tells the page there was a Camera wake. Dropped if no page has spoken yet. */
+    // A reply proxy only exists once install() found WEB_MESSAGE_LISTENER supported.
+    @SuppressLint("RequiresFeature")
     fun sendWake() {
         replyProxy?.postMessage(WAKE_MESSAGE)
     }
