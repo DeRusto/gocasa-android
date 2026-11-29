@@ -5,5 +5,15 @@
   "version": "0.0.0",
   "background": {
     "service_worker": "service-worker.js"
-  }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv8Zur2QA/hphz46j9KnzEj3lMA3gFNm9AX+lODmh0vhrzyzsyX62TsXqBPKOxnQlu79mh5Qtf/Lom9f8uP56NcBe4iASk64jg9XGl4lRH+HFPTUJ6DRXgLft2WZ23O1XGiU+RCUYc+tUDiqhLx+7U3E0bbCQDRY3Zi9m0XJvpI93YeykGnKXVX62bnEHpeQL4XQ7KBPsEOwNezanbnRFghYbaH5CftXwFGBRM2ef8ahYOOgMuWPuwKBL7HrRs7Um887QV911HAmeVQ37lSnQewPjMZ3nekIH/rhGUM2H7ayef1JbjcMDgOMgAVXKAumyZpa8RSx5Ylx6wTOq7nb9eQIDAQAB",
+  "permissions": [
+    "power",
+    "scripting",
+    "storage"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ]
 }
