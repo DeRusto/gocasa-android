@@ -15,6 +15,8 @@ test("The startup listener requests a full-screen Wall at the saved URL", { time
       console,
       chrome: {
         runtime: {
+          getURL(path) { return `chrome-extension://test/${path}`; },
+          async getContexts() { return []; },
           onStartup: { addListener(listener) { onStartup = listener; } },
           onInstalled: event,
           onMessage: event,
@@ -23,8 +25,9 @@ test("The startup listener requests a full-screen Wall at the saved URL", { time
           local: {
             async get() { return { serverUrl }; },
             async remove() {},
-            async set() { resolve(opened); },
+            async set(values) { if (values.wall) resolve(opened); },
           },
+          session: { async remove() {} },
           onChanged: event,
         },
         scripting: {
@@ -32,7 +35,7 @@ test("The startup listener requests a full-screen Wall at the saved URL", { time
           async registerContentScripts() {},
         },
         permissions: { async contains() { return true; } },
-        tabs: { onRemoved: event },
+        tabs: { onRemoved: event, onUpdated: event },
         windows: {
           async create({ url, type }) {
             opened = { url, type };
