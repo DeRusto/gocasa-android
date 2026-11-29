@@ -56,7 +56,7 @@ class CameraRecoveryTest {
     }
 
     @Test
-    fun reportsCameraWakeStatusForDisplaySettings() {
+    fun recordsWhenTheLastFrameArrived() {
         val recovery = CameraRecovery()
         assertNull(recovery.lastFrameAtMillis)
         recovery.onCameraOpened(atMillis = 0L)

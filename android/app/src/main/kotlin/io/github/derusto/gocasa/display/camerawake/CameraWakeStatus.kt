@@ -31,9 +31,10 @@ object CameraWakeStatusBoard {
     var status = CameraWakeStatus(CameraWakeState.OFF)
         private set
 
+    /** Call on the main thread. The listener hears the current status first. */
     fun addListener(listener: (CameraWakeStatus) -> Unit) {
         listeners += listener
-        listener(status)
+        main.post { if (listener in listeners) listener(status) }
     }
 
     fun removeListener(listener: (CameraWakeStatus) -> Unit) {

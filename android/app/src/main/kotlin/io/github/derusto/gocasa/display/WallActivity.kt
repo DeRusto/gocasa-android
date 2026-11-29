@@ -65,15 +65,12 @@ class WallActivity : Activity() {
         }
         webView.loadUrl(serverUrl)
         registerReceiver(screenOn, IntentFilter(Intent.ACTION_SCREEN_ON))
+        if (savedInstanceState == null) takeCameraWake(intent) // Not again after a rotation.
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // A Wall that was just created has no page yet to tell; the page it loads starts awake.
-        if (intent.action == ACTION_CAMERA_WAKE) {
-            wakePending = true
-            sendPendingWake()
-        }
+        takeCameraWake(intent)
     }
 
     override fun onStart() {
@@ -87,8 +84,17 @@ class WallActivity : Activity() {
         super.onStop()
     }
 
+    private fun takeCameraWake(intent: Intent) {
+        if (intent.action != ACTION_CAMERA_WAKE) return
+        wakePending = true
+        sendPendingWake()
+    }
+
+    // Sent once the screen is on and the page has said its state (a Wall the wake had to create
+    // waits for its page to load).
     private fun sendPendingWake() {
-        if (!wakePending || !getSystemService(PowerManager::class.java).isInteractive) return
+        if (!wakePending || cameraWake == null) return
+        if (!getSystemService(PowerManager::class.java).isInteractive) return
         wakePending = false
         if (cameraWake == true) page?.sendWake()
     }
@@ -118,6 +124,7 @@ class WallActivity : Activity() {
     private fun showState(state: WallState) {
         cameraWake = state.cameraWake
         updateCameraWake()
+        sendPendingWake()
 
         // GoCasa's dim clock has a full-page wake link. Keep it tappable.
         val useOverlay = state.screen == WallScreen.NIGHT_BLACK && !tryLockScreen()
