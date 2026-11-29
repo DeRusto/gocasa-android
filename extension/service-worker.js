@@ -1,3 +1,6 @@
+const settingsPage = chrome.runtime.getURL("options.html");
+const updateAlarm = "check-for-update";
+const releasesApi = "https://api.github.com/repos/DeRusto/gocasa-android/releases/latest";
 const cameraPage = "offscreen-camera.html";
 const bridgeIds = ["bridge-main", "bridge-isolated"];
 const keepAwakeLevels = new Map([
@@ -15,6 +18,76 @@ function enqueue(action) {
   pending = result.catch((error) => console.error("GoCasa Display:", error));
   return result;
 }
+
+async function openSettings(section) {
+  const url = section ? `${settingsPage}#${section}` : settingsPage;
+  const settings = (await chrome.runtime.getContexts({
+    contextTypes: ["TAB"],
+  })).find(({ documentUrl }) => documentUrl?.split("#")[0] === settingsPage);
+  if (settings) {
+    await chrome.tabs.update(settings.tabId, { url, active: true });
+    await chrome.windows.update(settings.windowId, { focused: true });
+  } else {
+    await chrome.tabs.create({ url });
+  }
+}
+
+function newerRelease(tag) {
+  const latest = /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag);
+  if (!latest) return false;
+  const manifest = chrome.runtime.getManifest();
+  const installed = manifest.version.split(".").map(Number);
+  for (const [index, part] of latest.slice(1).map(Number).entries()) {
+    if (part !== installed[index]) return part > installed[index];
+  }
+  return /-rc\.\d+$/.test(manifest.version_name ?? "");
+}
+
+async function showWallUpdate() {
+  const { wall, latestRelease } = await chrome.storage.local.get(["wall", "latestRelease"]);
+  const { wallState } = await chrome.storage.session.get("wallState");
+  if (!wallState || wallState.tabId !== wall?.tabId) return;
+  const show = newerRelease(latestRelease) && !wallState.screen.startsWith("night-");
+  await chrome.tabs.sendMessage(wall.tabId, { type: "wallUpdate", show }, {
+    documentId: wallState.documentId,
+  }).catch(() => {});
+}
+
+let updateCheck;
+function checkForUpdate() {
+  updateCheck ??= (async () => {
+    try {
+      const response = await fetch(releasesApi, { signal: AbortSignal.timeout(10_000) });
+      let latestRelease = null;
+      // GitHub returns 404 until the first stable release is published.
+      if (response.status !== 404) {
+        if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+        const release = await response.json();
+        if (release.draft || release.prerelease || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) {
+          throw new Error("GitHub returned an invalid stable release");
+        }
+        if (newerRelease(release.tag_name)) latestRelease = release.tag_name;
+      }
+      await chrome.storage.local.set({ latestRelease });
+      await enqueue(showWallUpdate);
+      return { latestRelease };
+    } catch {
+      return { error: "Couldn't check for updates. Try again later." };
+    }
+  })().finally(() => { updateCheck = undefined; });
+  return updateCheck;
+}
+
+async function launchUpdateChecks() {
+  if (!await chrome.alarms.get(updateAlarm)) {
+    await chrome.alarms.create(updateAlarm, { periodInMinutes: 24 * 60 });
+  }
+  await checkForUpdate();
+}
+
+chrome.alarms.onAlarm.addListener(({ name }) => {
+  if (name === updateAlarm) void checkForUpdate();
+});
 
 async function savedServer() {
   const { serverUrl } = await chrome.storage.local.get("serverUrl");
@@ -96,8 +169,12 @@ async function handleCameraEvent(message) {
   if (!cameraWakeWall) return;
 
   if (message.type === "cameraWakeStatus") {
+    const { cameraWakeStatus } = await chrome.storage.local.get("cameraWakeStatus");
     // Options reads this local key. Only status transitions are stored.
     await chrome.storage.local.set({ cameraWakeStatus: message.status });
+    if (message.status === "permission-required" && cameraWakeStatus !== message.status) {
+      await openSettings("camera");
+    }
     return;
   }
 
@@ -128,17 +205,30 @@ async function openWall() {
 }
 
 chrome.runtime.onStartup.addListener(() => {
+  void launchUpdateChecks();
   enqueue(async () => {
     // Chromium tab and window IDs are only valid within one browser session.
     await stopCameraWake();
     await chrome.storage.local.remove("wall");
-    await openWall();
+    const { setupStep } = await chrome.storage.local.get("setupStep");
+    if (setupStep) await openSettings("setup");
+    else await openWall();
   });
 });
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  void launchUpdateChecks();
   enqueue(async () => {
     await stopCameraWake();
+    const { latestRelease } = await chrome.storage.local.get("latestRelease");
+    if (latestRelease && !newerRelease(latestRelease)) {
+      await chrome.storage.local.remove("latestRelease");
+    }
+    if (reason === "install" && !await savedServer()) {
+      await chrome.storage.local.set({ setupStep: "welcome" });
+      await openSettings("setup");
+      return;
+    }
     const url = await savedServer();
     if (!await registerBridge(url)) return;
 
@@ -192,10 +282,15 @@ chrome.tabs.onUpdated.addListener((tabId, changes) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  // First-run setup can launch the Wall after saving serverUrl and granting access.
-  if (message?.type === "openWall" && sender.url?.startsWith(chrome.runtime.getURL("/"))) {
-    enqueue(openWall).then(reply, () => reply(false));
-    return true;
+  if (sender.url?.startsWith(chrome.runtime.getURL("/"))) {
+    if (message?.type === "openWall") {
+      enqueue(openWall).then(reply, () => reply(false));
+      return true;
+    }
+    if (message?.type === "checkForUpdate" && sender.url.split("#")[0] === settingsPage) {
+      checkForUpdate().then(reply);
+      return true;
+    }
   }
 
   if ((message?.type === "cameraWakeStatus" || message?.type === "cameraWakeMotion") &&
@@ -205,12 +300,23 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   }
 
   const level = message?.type === "state" && keepAwakeLevels.get(message.screen);
-  if (!level || sender.frameId !== 0 || !sender.tab || !sender.origin) return;
+  if ((!level && message?.type !== "openUpdateSettings") || sender.frameId !== 0 || !sender.tab || !sender.origin) return;
 
   enqueue(async () => {
     const url = await savedServer();
     const { wall } = await chrome.storage.local.get("wall");
     if (sender.origin === url?.origin && sender.tab.id === wall?.tabId) {
+      if (message.type === "openUpdateSettings") {
+        const { wallState } = await chrome.storage.session.get("wallState");
+        if (wallState?.documentId === sender.documentId && !wallState.screen.startsWith("night-")) {
+          await openSettings("updates");
+        }
+        return;
+      }
+      await chrome.storage.session.set({
+        wallState: { tabId: sender.tab.id, documentId: sender.documentId, screen: message.screen },
+      });
+      await showWallUpdate();
       chrome.power.requestKeepAwake(level);
       if (message.cameraWake === true) await startCameraWake(sender);
       if (message.cameraWake === false) await stopCameraWake();

@@ -7,7 +7,12 @@
   "background": {
     "service_worker": "service-worker.js"
   },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
   "permissions": [
+    "alarms",
     "offscreen",
     "power",
     "scripting",

@@ -72,7 +72,10 @@ function sample(current) {
   }
 
   current.detector.wakeSensitivity = wakeSensitivity;
-  const { wake } = current.detector.onFrame(brightness, performance.now());
+  const { score, wake } = current.detector.onFrame(brightness, performance.now());
+  if (score !== null && scorePorts.size) {
+    for (const port of scorePorts) port.postMessage(score);
+  }
   if (wake) send({ type: "cameraWakeMotion" });
 }
 
@@ -128,4 +131,12 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       sender.url !== chrome.runtime.getURL("service-worker.js")) return;
   configure(message).then(() => reply(true), () => reply(false));
   return true;
+});
+
+const scorePorts = new Set();
+chrome.runtime.onConnect?.addListener((port) => {
+  if (port.name !== "camera-score" ||
+      port.sender.url?.split("#")[0] !== chrome.runtime.getURL("options.html")) return;
+  scorePorts.add(port);
+  port.onDisconnect.addListener(() => scorePorts.delete(port));
 });

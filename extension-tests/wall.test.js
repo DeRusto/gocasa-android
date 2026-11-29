@@ -72,30 +72,32 @@ async function extensionFixture(t, origin) {
   await writeFile(manifestPath, JSON.stringify(manifest));
   await writeFile(path.join(unpacked, "test-setup.html"), "<title>Test setup</title>");
 
-  async function loadUnpacked() {
-    const devtools = await context.browser().newBrowserCDPSession();
-    assert.equal((await devtools.send("Extensions.loadUnpacked", { path: unpacked })).id, id);
-    await devtools.detach();
-  }
   return {
-    async launch({ camera = false } = {}) {
+    async launch({ camera = false, autoGrant = camera } = {}) {
       context = await chromium.launchPersistentContext(profile, {
         channel: "chromium",
         ignoreDefaultArgs: ["--disable-extensions"],
         args: [
-          "--enable-unsafe-extension-debugging",
-          ...(camera ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] : []),
+          `--disable-extensions-except=${unpacked}`,
+          `--load-extension=${unpacked}`,
+          ...(camera ? ["--use-fake-device-for-media-stream"] : []),
+          ...(autoGrant ? ["--use-fake-ui-for-media-stream"] : []),
         ],
       });
-      await loadUnpacked();
       const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker", { timeout: 5000 });
       assert.equal(new URL(worker.url()).hostname, id);
-      return { context, worker };
+      const setupUrl = `chrome-extension://${id}/options.html#setup`;
+      let setup;
+      await expect(() => {
+        setup = context.pages().find((page) => page.url() === setupUrl);
+        assert.ok(setup);
+      });
+      await setup.getByRole("heading", { name: "Welcome" }).waitFor({ timeout: 5000 });
+      return { context, worker, setup };
     },
-    async update(version) {
+    async replaceManifest(version) {
       manifest.version = version;
       await writeFile(manifestPath, JSON.stringify(manifest));
-      await loadUnpacked();
     },
   };
 }
@@ -164,15 +166,17 @@ test("Wall requests full screen and relays state only from its designated HTTP t
   await expect(async () => assert.deepEqual(await wall.evaluate(() => window.wallMessage), { type: "wake" }));
 });
 
-test("An unpacked extension update refreshes the Bridge on the open Wall", async (t) => {
+test("Reload now refreshes the Bridge on the open Wall and keeps stored settings", async (t) => {
   const origin = await serve(t);
   const fixture = await extensionFixture(t, origin);
-  const { context } = await fixture.launch();
-  const setup = await context.newPage();
-  await setup.goto(`chrome-extension://${id}/test-setup.html`);
-  await setup.evaluate((serverUrl) => chrome.storage.local.set({ serverUrl }), `${origin}/today`);
+  const { context, worker, setup: settings } = await fixture.launch();
+  await worker.evaluate(() => checkForUpdate());
+  await settings.evaluate(async (serverUrl) => {
+    await chrome.storage.local.set({ serverUrl, setupStep: null, wakeSensitivity: 24, latestRelease: "v0.1.0" });
+  }, `${origin}/today`);
+  await settings.reload();
   const opened = context.waitForEvent("page");
-  assert.equal(await setup.evaluate(() => chrome.runtime.sendMessage({ type: "openWall" })), true);
+  assert.equal(await settings.evaluate(() => chrome.runtime.sendMessage({ type: "openWall" })), true);
   const wall = await opened;
   await wall.waitForLoadState();
   assert.deepEqual(await wall.evaluate(() => window.bridgeAtLoad), {
@@ -180,9 +184,20 @@ test("An unpacked extension update refreshes the Bridge on the open Wall", async
     version: "0.0.0",
   });
 
-  await fixture.update("0.1.0");
+  const extensionsPage = await context.newPage();
+  await extensionsPage.goto("chrome://extensions/");
+  await extensionsPage.getByRole("switch", { name: "Developer mode" }).click();
+  await extensionsPage.close();
+  await fixture.replaceManifest("0.1.0");
+  await settings.getByRole("button", { name: "Reload now" }).click({ timeout: 5000 });
   await wall.waitForFunction(() => window.bridgeAtLoad?.version === "0.1.0", null, { timeout: 5000 });
   assert.equal(await wall.evaluate(() => window.bridgeAtLoad.build), "extension");
+
+  const reloaded = await context.newPage();
+  await reloaded.goto(`chrome-extension://${id}/options.html`);
+  await reloaded.getByText("0.1.0", { exact: true }).waitFor({ timeout: 5000 });
+  assert.equal(await reloaded.getByRole("slider").inputValue(), "24");
+  assert.equal(await reloaded.locator("#server-status").textContent(), new URL(origin).host);
 });
 
 test("Camera wake captures offscreen, reports activity before waking the Wall, and releases on disable", async (t) => {
@@ -225,12 +240,92 @@ test("Camera wake captures offscreen, reports activity before waking the Wall, a
   await expect(async () => assert.equal((await cameraDocuments()).length, 1));
   const status = () => worker.evaluate(() => chrome.storage.local.get("cameraWakeStatus"));
   await expect(async () => assert.deepEqual(await status(), { cameraWakeStatus: "running" }));
+  const settings = await context.newPage();
+  await settings.goto(`chrome-extension://${id}/options.html`);
+  await settings.evaluate(() => chrome.storage.local.set({ setupStep: null }));
+  await settings.reload();
+  await settings.waitForFunction(() => /^\d+\.\d$/.test(document.getElementById("score-value").textContent),
+    null, { timeout: 10_000 });
   await wall.waitForFunction(() => window.wallMessage?.type === "wake", null, { timeout: 10000 });
   assert.deepEqual(await worker.evaluate(() => wakeCalls), ["activity reported", "wake sent"]);
 
   await sendState(false);
+  await settings.getByText("Waiting for Camera wake").waitFor({ timeout: 5000 });
   await expect(async () => {
     assert.equal((await cameraDocuments()).length, 0);
     assert.deepEqual(await status(), { cameraWakeStatus: "off" });
   });
+});
+
+test("A newer stable release opens Display settings from the Wall outside Night mode", async (t) => {
+  const origin = await serve(t);
+  const fixture = await extensionFixture(t, origin);
+  const { context, worker, setup: settings } = await fixture.launch();
+  await settings.evaluate(async (serverUrl) => {
+    await chrome.storage.local.set({ serverUrl, setupStep: null });
+  }, origin);
+  await settings.reload();
+  const opened = context.waitForEvent("page");
+  assert.equal(await settings.evaluate(() => chrome.runtime.sendMessage({ type: "openWall" })), true);
+  const wall = await opened;
+
+  await worker.evaluate(() => checkForUpdate());
+  await worker.evaluate(() => {
+    const actualFetch = fetch;
+    globalThis.fetch = (url, options) => url ===
+      "https://api.github.com/repos/DeRusto/gocasa-android/releases/latest"
+      ? Promise.resolve(Response.json({ tag_name: "v1.10.0", draft: false, prerelease: false }))
+      : actualFetch(url, options);
+  });
+  await settings.getByRole("button", { name: "Check now" }).click({ timeout: 5000 });
+  await settings.getByText("Version 1.10.0 is available.").waitFor({ timeout: 5000 });
+  await settings.getByRole("button", { name: "Reload now" }).waitFor({ timeout: 5000 });
+  assert.equal(await worker.evaluate(async () => (await chrome.alarms.get("check-for-update")).periodInMinutes), 1440);
+
+  const badge = wall.getByRole("button", { name: "Display app update" });
+  const sendScreen = (screen) => wall.evaluate((screen) => {
+    gocasaDisplay.send({ type: "state", screen, cameraWake: false });
+  }, screen);
+  assert.equal(await badge.count(), 0);
+  await sendScreen("awake");
+  await badge.waitFor({ timeout: 5000 });
+  await sendScreen("night-dim");
+  await badge.waitFor({ state: "hidden", timeout: 5000 });
+  await sendScreen("screensaver");
+  await badge.click({ timeout: 5000 });
+  await settings.waitForURL("**/options.html#updates", { timeout: 5000 });
+
+  // Trigger the browser alarm without waiting a day.
+  await worker.evaluate(async () => {
+    globalThis.fetch = () => Promise.resolve(Response.json({ tag_name: "v1.11.0" }));
+    await chrome.alarms.create("check-for-update", { when: Date.now() + 20 });
+  });
+  await settings.getByText("Version 1.11.0 is available.").waitFor({ timeout: 5000 });
+});
+
+test("A Wall request without a camera grant opens Display settings at Camera", async (t) => {
+  const origin = await serve(t);
+  const fixture = await extensionFixture(t, origin);
+  const { context, setup: settings } = await fixture.launch({ camera: true, autoGrant: false });
+  const settingsUrl = `chrome-extension://${id}/options.html`;
+  await settings.evaluate(async (serverUrl) => {
+    await chrome.storage.local.set({ serverUrl, setupStep: null });
+  }, origin);
+  await settings.reload();
+  assert.equal(await settings.evaluate(() => chrome.runtime.sendMessage({ type: "openWall" })), true);
+  let wall;
+  await expect(() => {
+    wall = context.pages().find((page) => page.url() === origin + "/");
+    assert.ok(wall);
+  });
+  await wall.waitForFunction(() => window.gocasaDisplay, null, { timeout: 5000 });
+  await wall.evaluate(() => gocasaDisplay.send({ type: "state", screen: "awake", cameraWake: true }));
+
+  await expect(() => assert.ok(context.pages().some((page) => page.url() === settingsUrl + "#camera")));
+  const cameraSettings = context.pages().find((page) => page.url() === settingsUrl + "#camera");
+  await cameraSettings.getByRole("button", { name: "Allow camera" }).waitFor({ timeout: 5000 });
+  assert.equal(await cameraSettings.evaluate(() => document.activeElement?.id), "camera-heading");
+  await cameraSettings.getByRole("slider").fill("32");
+  await expect(async () => assert.equal(await cameraSettings.evaluate(async () =>
+    (await chrome.storage.local.get("wakeSensitivity")).wakeSensitivity), 32));
 });

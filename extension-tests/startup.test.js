@@ -14,6 +14,10 @@ test("The startup listener requests a full-screen Wall at the saved URL", { time
       URL,
       console,
       chrome: {
+        alarms: {
+          onAlarm: event,
+          async get() { return {}; },
+        },
         runtime: {
           getURL(path) { return `chrome-extension://test/${path}`; },
           async getContexts() { return []; },

@@ -27,6 +27,10 @@ Until First-run setup is available, the Wall Activity uses `http://gocasa.local:
 
 Always use the Gradle wrapper (`./gradlew`), never a globally installed Gradle.
 
+## Install the Extension build on a Chromebook
+
+See the [release README](extension/README.md) for Load unpacked, updates, and signing in after a reboot.
+
 ## Build the Extension build locally
 
 The `extension/` folder is the extension itself and needs no build step:
