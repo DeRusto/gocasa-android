@@ -32,8 +32,12 @@ class WallActivity : Activity() {
     private var cameraWake: Boolean? = null
     private var visible = false
 
-    // A Camera wake launched the Wall; tell the page once the screen is on.
+    // A Camera wake happened; tell the page once the screen is on.
     private var wakePending = false
+    private val onCameraWake = {
+        wakePending = true
+        sendPendingWake()
+    }
     private val screenOn = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = sendPendingWake()
     }
@@ -65,12 +69,9 @@ class WallActivity : Activity() {
         }
         webView.loadUrl(serverUrl)
         registerReceiver(screenOn, IntentFilter(Intent.ACTION_SCREEN_ON))
-        if (savedInstanceState == null) takeCameraWake(intent) // Not again after a rotation.
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        takeCameraWake(intent)
+        CameraWakeService.wallListener = onCameraWake
+        // A Wall the wake had to create. Not again after a rotation.
+        if (savedInstanceState == null && intent.action == ACTION_CAMERA_WAKE) onCameraWake()
     }
 
     override fun onStart() {
@@ -82,12 +83,6 @@ class WallActivity : Activity() {
     override fun onStop() {
         visible = false
         super.onStop()
-    }
-
-    private fun takeCameraWake(intent: Intent) {
-        if (intent.action != ACTION_CAMERA_WAKE) return
-        wakePending = true
-        sendPendingWake()
     }
 
     // Sent once the screen is on and the page has said its state (a Wall the wake had to create
@@ -158,6 +153,7 @@ class WallActivity : Activity() {
 
     override fun onDestroy() {
         unregisterReceiver(screenOn)
+        if (CameraWakeService.wallListener === onCameraWake) CameraWakeService.wallListener = null
         (webView.parent as FrameLayout).removeView(webView)
         webView.destroy()
         super.onDestroy()

@@ -23,6 +23,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -41,6 +42,7 @@ class CameraWakeService : Service() {
     private lateinit var cpuWakeLock: PowerManager.WakeLock
     private val recovery = CameraRecovery()
     private val settings by lazy { WallSettings(this) }
+    private val main = Handler(Looper.getMainLooper())
 
     // Touched only on the camera thread.
     private var device: CameraDevice? = null
@@ -215,9 +217,12 @@ class CameraWakeService : Service() {
         }
     }
 
-    /** Turns the screen on by launching the Wall, which then sends `wake` to the page. */
+    /** Turns the screen on by launching the Wall, and has the Wall send `wake` to the page. */
     private fun wakeWall() {
         Log.i(TAG, "Camera wake")
+        // Android may refuse this launch from the background (an Android 16 emulator does, once
+        // the Wall has been hidden for 10 s). The wake lock below then lights the screen, and the
+        // Wall, still on top, shows; the listener tells it either way.
         startActivity(
             Intent(this, WallActivity::class.java)
                 .setAction(WallActivity.ACTION_CAMERA_WAKE)
@@ -231,6 +236,7 @@ class CameraWakeService : Service() {
                 "gocasa:camera-wake-screen",
             )
             .acquire(SCREEN_WAKE_LOCK_MILLIS)
+        main.post { wallListener?.invoke() }
     }
 
     private fun watchForStall() {
@@ -279,6 +285,9 @@ class CameraWakeService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val STALL_CHECK_MILLIS = 1_000L
         private const val SCREEN_WAKE_LOCK_MILLIS = 3_000L
+
+        /** The Wall Activity's handler for a Camera wake. Main thread only. */
+        internal var wallListener: (() -> Unit)? = null
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, CameraWakeService::class.java))
