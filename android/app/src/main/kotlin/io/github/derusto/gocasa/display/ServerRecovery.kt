@@ -47,16 +47,21 @@ internal class ServerRecovery(
             text = activity.getString(R.string.unreachable_title)
             textSize = 32f
             setTextColor(Color.WHITE)
-        })
+        }, centered())
         retrying = TextView(activity).apply {
             setTextColor(Color.LTGRAY)
             setPadding(0, 24, 0, 48)
-        }.also(::addView)
+        }.also { addView(it, centered()) }
         addView(Button(activity).apply {
             text = activity.getString(R.string.unreachable_pick_again)
             setOnClickListener { onPickAgain() }
-        })
+        }, centered())
     }
+
+    private fun centered() = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.WRAP_CONTENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT,
+    )
 
     val showingCantReach get() = cantReachScreen.visibility == View.VISIBLE
 
