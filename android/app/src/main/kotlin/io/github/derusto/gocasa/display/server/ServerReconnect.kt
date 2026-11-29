@@ -19,3 +19,23 @@ internal class ServerReconnect(
         return SavedServer(name, url)
     }
 }
+
+/**
+ * When the saved URL stops loading, the Wall first reconnects quietly; failing again before a page
+ * loads shows "Can't reach GoCasa", which keeps retrying until a page loads.
+ */
+internal class ReconnectEpisode {
+    enum class Step { QUIET_RECONNECT, SHOW_CANT_REACH }
+
+    private var quietTried = false
+
+    fun loadFailed(): Step {
+        if (quietTried) return Step.SHOW_CANT_REACH
+        quietTried = true
+        return Step.QUIET_RECONNECT
+    }
+
+    fun loaded() {
+        quietTried = false
+    }
+}

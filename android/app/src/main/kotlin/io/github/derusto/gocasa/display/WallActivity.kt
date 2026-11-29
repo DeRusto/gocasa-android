@@ -3,19 +3,26 @@ package io.github.derusto.gocasa.display
 import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
+import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import io.github.derusto.gocasa.display.server.SavedServer
 
 class WallActivity : Activity() {
     private lateinit var settings: WallSettings
     private lateinit var webView: WebView
     private lateinit var blackOverlay: View
+    private lateinit var recovery: ServerRecovery
+    private var shownServer: SavedServer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -24,7 +31,8 @@ class WallActivity : Activity() {
 
         settings = WallSettings(this)
         webView = WebView(this).apply {
-            webViewClient = WebViewClient()
+            webViewClient = WallWebViewClient()
+            setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
         }
@@ -33,16 +41,69 @@ class WallActivity : Activity() {
             visibility = View.GONE
             isClickable = true // Consume touches while Night mode shows the black screen.
         }
+        recovery = ServerRecovery(this, settings, ::load, ::pickServer)
         setContentView(FrameLayout(this).apply {
             addView(webView, FrameLayout.LayoutParams(-1, -1))
+            addView(recovery.cantReachScreen, FrameLayout.LayoutParams(-1, -1))
             addView(blackOverlay, FrameLayout.LayoutParams(-1, -1))
         })
 
-        val serverUrl = settings.serverUrl
-        WallBridge.originOf(Uri.parse(serverUrl))?.let { origin ->
+        // Without a server, onResume opens the picker.
+        val server = settings.savedServer ?: return
+        shownServer = server
+        originOf(server)?.let { origin ->
             WallBridge.install(webView, origin, ::showState)
         }
-        webView.loadUrl(serverUrl)
+        webView.loadUrl(server.url)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent) // onResume follows and shows a newly picked server.
+    }
+
+    override fun onResume() {
+        super.onResume()
+        reopenIfServerChanged()
+    }
+
+    private fun reopenIfServerChanged() {
+        val server = settings.savedServer ?: return pickServer()
+        if (server != shownServer) load(server)
+    }
+
+    private fun load(server: SavedServer) {
+        // The Bridge is tied to one origin, so a new origin reopens the Wall from scratch.
+        if (originOf(server) != originOf(shownServer)) return recreate()
+        shownServer = server
+        webView.visibility = View.VISIBLE
+        webView.loadUrl(server.url)
+    }
+
+    private fun originOf(server: SavedServer?) = server?.let { WallBridge.originOf(Uri.parse(it.url)) }
+
+    private fun pickServer() {
+        startActivity(Intent(this, ServerPickerActivity::class.java))
+    }
+
+    private inner class WallWebViewClient : WebViewClient() {
+        private var failed = false
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            failed = false
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame) return
+            failed = true
+            // Hide the WebView's own error page while the Wall reconnects.
+            view.visibility = View.INVISIBLE
+            recovery.loadFailed()
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            if (!failed) recovery.loaded()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -90,6 +151,7 @@ class WallActivity : Activity() {
     }
 
     override fun onDestroy() {
+        recovery.stop()
         (webView.parent as FrameLayout).removeView(webView)
         webView.destroy()
         super.onDestroy()

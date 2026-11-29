@@ -23,7 +23,7 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew test            # unit tests
 ```
 
-Until First-run setup is available, the Wall Activity uses `http://gocasa.local:8080/` as a placeholder. To point it at your GoCasa server, build with `./gradlew assembleDebug -PwallServerUrl=http://192.168.1.20:8080/ -PdisplayVersion=0.1.0`. GoCasa's Bridge script needs at least version `0.1.0`. Select **GoCasa Display** as the Home app in Android settings to open the Wall Activity.
+Build with `-PdisplayVersion=0.1.0` or later: GoCasa's Bridge script needs at least version `0.1.0`. On first launch the Wall Activity opens the server picker, which lists GoCasa servers found on the network (GoCasa needs `MDNS=1`) and always offers **Enter address**. Select **GoCasa Display** as the Home app in Android settings to open the Wall Activity.
 
 Always use the Gradle wrapper (`./gradlew`), never a globally installed Gradle.
 

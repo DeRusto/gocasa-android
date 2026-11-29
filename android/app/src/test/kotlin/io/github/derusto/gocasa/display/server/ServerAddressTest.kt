@@ -1,5 +1,6 @@
 package io.github.derusto.gocasa.display.server
 
+import java.net.InetAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -42,6 +43,17 @@ class ServerAddressTest {
     fun discoveredServiceOpensItsResolvedAddressAndPort() {
         assertEquals("http://192.168.1.20:8080/", ServerAddress.forService("192.168.1.20", 8080))
         assertEquals("http://[fd00::20]:8080/", ServerAddress.forService("fd00::20", 8080))
+    }
+
+    @Test
+    fun prefersAnIpv4AddressThenARoutableIpv6One() {
+        fun pick(vararg addresses: String) =
+            ServerAddress.preferredAddress(addresses.map { InetAddress.getByName(it) })
+        assertEquals("192.168.1.20", pick("fe80::1", "fd00::20", "192.168.1.20"))
+        assertEquals("fd00:0:0:0:0:0:0:20", pick("fe80::1", "fd00::20"))
+        // A link-local IPv6 address needs its interface, which a URL can't carry.
+        assertNull(pick("fe80::1"))
+        assertNull(pick())
     }
 
     @Test
