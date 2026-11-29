@@ -42,13 +42,23 @@ async function serve(t) {
       </script><h1>GoCasa Wall test page</h1>`);
   }).listen(0, host);
   await once(server, "listening");
-  t.after(() => server.close());
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
   return `http://${host}:${server.address().port}`;
 }
 
 async function extensionFixture(t, origin) {
   const directory = await mkdtemp(path.join(tmpdir(), "gocasa-wall-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  let context;
+  t.after(async () => {
+    try {
+      await context?.close();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
   const unpacked = path.join(directory, "extension");
   const profile = path.join(directory, "profile");
   await cp(extensionDir, unpacked, { recursive: true });
@@ -62,8 +72,6 @@ async function extensionFixture(t, origin) {
   await writeFile(manifestPath, JSON.stringify(manifest));
   await writeFile(path.join(unpacked, "test-setup.html"), "<title>Test setup</title>");
 
-  let context;
-  t.after(() => context?.close());
   async function loadUnpacked() {
     const devtools = await context.browser().newBrowserCDPSession();
     assert.equal((await devtools.send("Extensions.loadUnpacked", { path: unpacked })).id, id);
@@ -123,11 +131,8 @@ test("Wall requests full screen and relays state only from its designated HTTP t
     version: "0.0.0",
   });
 
-  const findWallWindow = async () => {
-    const windows = await worker.evaluate(() => chrome.windows.getAll({ populate: true }));
-    return windows.find(({ tabs }) => tabs.some(({ url }) => url === `${origin}/today`));
-  };
-  const wallWindow = await findWallWindow();
+  const windows = await worker.evaluate(() => chrome.windows.getAll({ populate: true }));
+  const wallWindow = windows.find(({ tabs }) => tabs.some(({ url }) => url === `${origin}/today`));
   assert.equal(wallWindow?.type, "popup");
   assert.deepEqual(await worker.evaluate(() => globalThis.windowUpdates), [
     { id: wallWindow.id, state: "fullscreen" },
