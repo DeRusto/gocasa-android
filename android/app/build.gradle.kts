@@ -20,11 +20,6 @@ val displayVersionCode = run {
     code.coerceAtLeast(1L).toInt()
 }
 
-val wallServerUrl = providers.gradleProperty("wallServerUrl").orElse("http://gocasa.local:8080/")
-require(wallServerUrl.get().none { it == '"' || it == '\\' || it.isISOControl() }) {
-    "wallServerUrl must be a URL"
-}
-
 android {
     namespace = "io.github.derusto.gocasa.display"
     compileSdk = 36
@@ -35,7 +30,7 @@ android {
         targetSdk = 36
         versionName = displayVersion
         versionCode = displayVersionCode
-        buildConfigField("String", "WALL_SERVER_URL", "\"${wallServerUrl.get()}\"")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -64,4 +59,6 @@ dependencies {
     testImplementation(libs.junit)
     // A real org.json: the one in android.jar is a stub in unit tests.
     testImplementation(libs.json)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.junit)
 }

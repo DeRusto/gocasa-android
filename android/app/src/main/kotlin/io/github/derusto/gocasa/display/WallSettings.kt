@@ -1,14 +1,19 @@
 package io.github.derusto.gocasa.display
 
 import android.content.Context
+import io.github.derusto.gocasa.display.server.SavedServer
 
 /** Per-device values shared by the Wall Activity and Display settings. */
 internal class WallSettings(context: Context) {
     private val preferences = context.getSharedPreferences("wall", Context.MODE_PRIVATE)
 
-    var serverUrl: String
-        get() = preferences.getString("serverUrl", null) ?: BuildConfig.WALL_SERVER_URL
-        set(value) = preferences.edit().putString("serverUrl", value).apply()
+    /** The GoCasa server the Wall opens, or null until one is picked. */
+    var savedServer: SavedServer?
+        get() = preferences.getString("serverUrl", null)?.let { SavedServer(preferences.getString("serverName", null), it) }
+        set(value) = preferences.edit()
+            .putString("serverUrl", value?.url)
+            .putString("serverName", value?.name)
+            .apply()
 
     var realOff: Boolean
         get() = preferences.getBoolean("realOff", true)
