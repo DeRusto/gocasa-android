@@ -27,8 +27,14 @@ async function expect(assertion) {
   }
 }
 
-async function serve(t) {
+async function serve(t, health = () => 200) {
   const server = createServer((request, response) => {
+    if (request.url === "/healthz") {
+      const status = health();
+      response.writeHead(status, { "Content-Type": "text/plain" });
+      response.end(status === 200 ? "ok\n" : "db unavailable\n");
+      return;
+    }
     response.writeHead(200, { "Content-Type": "text/html" });
     response.end(`<!doctype html><title>GoCasa Wall test page</title>
       <script>
@@ -328,4 +334,49 @@ test("A Wall request without a camera grant opens Display settings at Camera", a
   await cameraSettings.getByRole("slider").fill("32");
   await expect(async () => assert.equal(await cameraSettings.evaluate(async () =>
     (await chrome.storage.local.get("wakeSensitivity")).wakeSensitivity), 32));
+});
+
+test("First-run setup checks the server, opens the Wall, and changing server moves the Bridge", async (t) => {
+  let healthStatus = 503;
+  const origin = await serve(t, () => healthStatus);
+  const secondOrigin = await serve(t);
+  const fixture = await extensionFixture(t, origin);
+  const { context, setup } = await fixture.launch();
+  const address = setup.getByRole("textbox", { name: "GoCasa server address" });
+  const connect = setup.getByRole("button", { name: "Connect" });
+
+  await setup.getByRole("button", { name: "Get started" }).click();
+  await address.fill("ftp://invalid");
+  await connect.click();
+  await setup.getByText("Enter a GoCasa host", { exact: false }).waitFor({ timeout: 5000 });
+  await address.fill(new URL(origin).host);
+  await connect.click();
+  await setup.getByText("Couldn't verify GoCasa at this address.", { exact: false }).waitFor({ timeout: 8000 });
+  assert.equal(await setup.evaluate(async () => (await chrome.storage.local.get("serverUrl")).serverUrl), undefined);
+  healthStatus = 200;
+  await connect.click();
+
+  await setup.getByRole("button", { name: "Skip for now" }).click({ timeout: 5000 });
+  await setup.getByText("After a restart or power cut", { exact: false }).waitFor({ timeout: 5000 });
+  await setup.getByRole("button", { name: "Continue" }).click();
+  const opened = context.waitForEvent("page", { timeout: 5000 });
+  await setup.getByRole("button", { name: "Open Wall display" }).click();
+  const wall = await opened;
+  await wall.waitForURL(origin + "/", { timeout: 5000 });
+  await wall.waitForFunction(() => window.bridgeAtLoad?.build === "extension", null, { timeout: 5000 });
+
+  await setup.getByRole("heading", { name: "Display settings", exact: true }).waitFor({ timeout: 5000 });
+  assert.equal(await setup.locator("#camera-status").textContent(), "Access needed");
+  await setup.getByRole("button", { name: "Change server" }).click();
+  await address.fill(secondOrigin);
+  const switched = context.waitForEvent("page", { timeout: 5000 });
+  await connect.click();
+  const newWall = await switched;
+  await newWall.waitForURL(secondOrigin + "/", { timeout: 5000 });
+  await newWall.waitForFunction(() => window.bridgeAtLoad?.build === "extension", null, { timeout: 5000 });
+  await expect(() => assert.ok(wall.isClosed()));
+
+  const previousServer = await context.newPage();
+  await previousServer.goto(origin);
+  assert.equal(await previousServer.evaluate(() => typeof window.gocasaDisplay), "undefined");
 });

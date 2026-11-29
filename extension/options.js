@@ -21,12 +21,17 @@ function showCameraStatus() {
   $("continue-camera").textContent = granted ? "Continue" : "Skip for now";
 }
 
+function serverAccess(url) {
+  const port = url.port || (url.protocol === "https:" ? "443" : "80");
+  return { origins: [`${url.protocol}//${url.hostname}:${port}/*`] };
+}
+
 async function showServerStatus() {
   const serverUrl = state.serverUrl;
   let status = "Not connected";
   if (serverUrl) {
     const url = new URL(serverUrl);
-    const granted = await chrome.permissions.contains({ origins: [`${url.origin}/*`] });
+    const granted = await chrome.permissions.contains(serverAccess(url));
     status = granted ? url.host : "Access needed";
   }
   $("server-status").textContent = status;
@@ -138,6 +143,84 @@ $("allow-camera").addEventListener("click", async () => {
     $("camera-permission").append(" Camera access couldn't be opened.");
   } finally {
     button.disabled = false;
+  }
+});
+
+function parseServerAddress(value) {
+  const address = value.trim();
+  const hasProtocol = address.includes("://");
+  const url = new URL(hasProtocol ? address : `http://${address}`);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    throw new Error("Invalid server address");
+  }
+  // Let a complete URL use its scheme’s default port. A bare host uses GoCasa’s port.
+  if (!hasProtocol && !/:(\d+)$/.test(address.split(/[/?#]/)[0])) url.port = "8080";
+  return url;
+}
+
+$("server-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = $("server-address");
+  const error = $("server-error");
+  let url;
+  try {
+    url = parseServerAddress(input.value);
+  } catch {
+    error.textContent = "Enter a GoCasa host, host and port, or an HTTP or HTTPS address.";
+    input.focus();
+    return;
+  }
+
+  const button = $("connect");
+  button.disabled = true;
+  $("cancel-server").disabled = true;
+  error.textContent = "Waiting for access…";
+  const access = serverAccess(url);
+  const alreadyGranted = chrome.permissions.contains(access).catch(() => true);
+  let granted = false;
+  let saved = false;
+  try {
+    // Chrome requires the request to start inside the Connect gesture.
+    granted = await chrome.permissions.request(access);
+    if (!granted) {
+      error.textContent = "Allow access to this server to connect the Wall display.";
+      return;
+    }
+
+    error.textContent = "Checking the GoCasa server…";
+    try {
+      const response = await fetch(new URL("/healthz", url), {
+        cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok || (await response.text()).trim() !== "ok") throw new Error();
+    } catch {
+      error.textContent = "Couldn't verify GoCasa at this address. Check the address and try again.";
+      return;
+    }
+
+    if (!await chrome.runtime.sendMessage({ type: "saveServer", serverUrl: url.href })) {
+      throw new Error("Couldn't save the server");
+    }
+    saved = true;
+    const previous = state.serverUrl && new URL(state.serverUrl);
+    if (previous && previous.origin !== url.origin) {
+      await chrome.permissions.remove(serverAccess(previous)).catch(() => {});
+    }
+    state.serverUrl = url.href;
+    if (state.setupStep === "server") state.setupStep = "camera";
+    changingServer = false;
+    error.textContent = "";
+    renderPage();
+    if (state.setupStep === "camera") $("camera-heading").focus();
+    else $("change-server").focus();
+  } catch {
+    error.textContent = "Couldn't connect the Wall display. Try again.";
+  } finally {
+    if (granted && !saved && !await alreadyGranted) {
+      await chrome.permissions.remove(access).catch(() => {});
+    }
+    button.disabled = false;
+    $("cancel-server").disabled = false;
   }
 });
 

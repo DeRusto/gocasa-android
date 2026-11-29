@@ -106,19 +106,26 @@ function hostPattern(url) {
 }
 
 async function registerBridge(url) {
+  const match = url && hostPattern(url);
+  if (match && !await chrome.permissions.contains({ origins: [match] })) return false;
+
   const registered = await chrome.scripting.getRegisteredContentScripts({ ids: bridgeIds });
-  if (registered.length) {
-    await chrome.scripting.unregisterContentScripts({ ids: registered.map(({ id }) => id) });
+  if (!url) {
+    if (registered.length) {
+      await chrome.scripting.unregisterContentScripts({ ids: registered.map(({ id }) => id) });
+    }
+    return false;
   }
-  if (!url) return false;
 
-  const match = hostPattern(url);
-  if (!await chrome.permissions.contains({ origins: [match] })) return false;
-
-  await chrome.scripting.registerContentScripts([
+  const scripts = [
     { id: bridgeIds[0], matches: [match], js: ["bridge-main.js"], runAt: "document_start", world: "MAIN" },
     { id: bridgeIds[1], matches: [match], js: ["bridge-isolated.js"], runAt: "document_start", world: "ISOLATED" },
-  ]);
+  ];
+  const ids = new Set(registered.map(({ id }) => id));
+  const existing = scripts.filter(({ id }) => ids.has(id));
+  const missing = scripts.filter(({ id }) => !ids.has(id));
+  if (existing.length) await chrome.scripting.updateContentScripts(existing);
+  if (missing.length) await chrome.scripting.registerContentScripts(missing);
   return true;
 }
 
@@ -188,19 +195,49 @@ async function handleCameraEvent(message) {
   await chrome.tabs.sendMessage(tabId, { type: "wake" }, { documentId }).catch(() => {});
 }
 
-async function openWall() {
-  const url = await savedServer();
-  if (!await registerBridge(url)) return false;
-
+async function replaceWall(url, settings = {}) {
   const { wall } = await chrome.storage.local.get("wall");
   const { id: windowId, tabs } = await chrome.windows.create({ url: url.href, type: "popup" });
-  await chrome.windows.update(windowId, { state: "fullscreen" });
-  await chrome.storage.local.set({ wall: { windowId, tabId: tabs[0].id } });
+  try {
+    await chrome.windows.update(windowId, { state: "fullscreen" });
+    await chrome.storage.local.set({ ...settings, wall: { windowId, tabId: tabs[0].id } });
+  } catch (error) {
+    await chrome.windows.remove(windowId).catch(() => {});
+    throw error;
+  }
   if (wall) {
-    await stopCameraWake();
+    await stopCameraWake().catch((error) => console.error("Camera wake:", error));
     await chrome.windows.remove(wall.windowId).catch(() => {});
   }
   chrome.power.requestKeepAwake("display");
+}
+
+async function openWall() {
+  const url = await savedServer();
+  if (!await registerBridge(url)) return false;
+  await replaceWall(url);
+  return true;
+}
+
+async function saveServer(serverUrl) {
+  const url = new URL(serverUrl);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return false;
+
+  const { setupStep } = await chrome.storage.local.get("setupStep");
+  if (setupStep && setupStep !== "server") return false;
+  const previous = await savedServer();
+  if (!await registerBridge(url)) return false;
+
+  try {
+    if (setupStep === "server") {
+      await chrome.storage.local.set({ serverUrl: url.href, setupStep: "camera" });
+    } else {
+      await replaceWall(url, { serverUrl: url.href });
+    }
+  } catch (error) {
+    await registerBridge(previous);
+    throw error;
+  }
   return true;
 }
 
@@ -246,12 +283,6 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
-  if (changes.serverUrl) {
-    enqueue(async () => {
-      await stopCameraWake();
-      await registerBridge(await savedServer());
-    });
-  }
   if (changes.wakeSensitivity) {
     enqueue(async () => {
       const context = await cameraContext();
@@ -287,9 +318,15 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       enqueue(openWall).then(reply, () => reply(false));
       return true;
     }
-    if (message?.type === "checkForUpdate" && sender.url.split("#")[0] === settingsPage) {
-      checkForUpdate().then(reply);
-      return true;
+    if (sender.url.split("#")[0] === settingsPage) {
+      if (message?.type === "checkForUpdate") {
+        checkForUpdate().then(reply);
+        return true;
+      }
+      if (message?.type === "saveServer") {
+        enqueue(() => saveServer(message.serverUrl)).then(reply, () => reply(false));
+        return true;
+      }
     }
   }
 
