@@ -1,13 +1,13 @@
 [versions]
 agp = "9.5.3"
 junit = "4.13.2"
+json = "20260814"
 webkit = "1.14.0"
-json = "20250517"
 
 [libraries]
 androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
-json = { module = "org.json:json", version.ref = "json" }
 junit = { module = "junit:junit", version.ref = "junit" }
+json = { module = "org.json:json", version.ref = "json" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

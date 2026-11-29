@@ -49,6 +49,16 @@ npx playwright install chromium
 npm test
 ```
 
+## Camera wake test vectors
+
+Camera wake's frame-difference detector has one implementation per build (`android/app/src/main/kotlin/.../camerawake/CameraWakeDetector.kt` and `extension/camera-wake.js`). Both test suites run the same vectors, `test-vectors/camera-wake.json`, so a score means the same thing in both builds. Edit `test-vectors/generate-camera-wake.mjs`, not the JSON, then regenerate:
+
+```sh
+node test-vectors/generate-camera-wake.mjs
+```
+
+The extension tests fail if the JSON and its generator disagree.
+
 ## Pull requests
 
 Every pull request runs `.github/workflows/pull-request.yml`: it builds both builds unsigned, runs the APK unit tests and the extension's Load unpacked test, and keeps the APK and the extension zip as workflow artifacts.

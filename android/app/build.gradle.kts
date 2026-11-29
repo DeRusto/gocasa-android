@@ -46,6 +46,10 @@ android {
         unitTests.all {
             // Lets the version test know which version, if any, this build was given.
             it.systemProperty("displayVersion.requested", findProperty("displayVersion") ?: "")
+            // The Camera wake test vectors both builds' tests share.
+            val cameraWakeVectors = rootProject.file("../test-vectors/camera-wake.json")
+            it.inputs.file(cameraWakeVectors)
+            it.systemProperty("cameraWakeVectors", cameraWakeVectors.absolutePath)
         }
     }
 
@@ -58,5 +62,6 @@ android {
 dependencies {
     implementation(libs.androidx.webkit)
     testImplementation(libs.junit)
+    // A real org.json: the one in android.jar is a stub in unit tests.
     testImplementation(libs.json)
 }
