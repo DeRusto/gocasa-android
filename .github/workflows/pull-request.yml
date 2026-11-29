@@ -49,7 +49,7 @@ jobs:
         run: npm test
       - name: Zip unsigned extension
         working-directory: extension
-        run: zip -r ../gocasa-display-extension.zip .
+        run: zip -r ../gocasa-display-extension.zip . -x '.*'
       - uses: actions/upload-artifact@v7
         with:
           name: gocasa-display-extension

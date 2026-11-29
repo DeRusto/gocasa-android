@@ -35,7 +35,7 @@ The `extension/` folder is the extension itself and needs no build step:
 To make the zip a release ships (files at the root, no wrapping folder):
 
 ```sh
-cd extension && zip -r ../gocasa-display-extension.zip .
+cd extension && zip -r ../gocasa-display-extension.zip . -x '.*'
 ```
 
 The tests load the folder in a real Chromium with Playwright (Node 24):
