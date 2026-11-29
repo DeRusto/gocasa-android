@@ -3,9 +3,11 @@ agp = "9.5.3"
 junit = "4.13.2"
 json = "20260814"
 webkit = "1.14.0"
+androidx-test-runner = "1.7.0"
 
 [libraries]
 androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidx-test-runner" }
 junit = { module = "junit:junit", version.ref = "junit" }
 json = { module = "org.json:json", version.ref = "json" }
 

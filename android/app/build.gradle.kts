@@ -30,6 +30,7 @@ android {
         targetSdk = 36
         versionName = displayVersion
         versionCode = displayVersionCode
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -58,4 +59,6 @@ dependencies {
     testImplementation(libs.junit)
     // A real org.json: the one in android.jar is a stub in unit tests.
     testImplementation(libs.json)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.junit)
 }
