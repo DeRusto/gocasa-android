@@ -78,11 +78,14 @@ async function extensionFixture(t, origin) {
     await devtools.detach();
   }
   return {
-    async launch() {
+    async launch({ camera = false } = {}) {
       context = await chromium.launchPersistentContext(profile, {
         channel: "chromium",
         ignoreDefaultArgs: ["--disable-extensions"],
-        args: ["--enable-unsafe-extension-debugging"],
+        args: [
+          "--enable-unsafe-extension-debugging",
+          ...(camera ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] : []),
+        ],
       });
       await loadUnpacked();
       const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker", { timeout: 5000 });
@@ -180,4 +183,54 @@ test("An unpacked extension update refreshes the Bridge on the open Wall", async
   await fixture.update("0.1.0");
   await wall.waitForFunction(() => window.bridgeAtLoad?.version === "0.1.0", null, { timeout: 5000 });
   assert.equal(await wall.evaluate(() => window.bridgeAtLoad.build), "extension");
+});
+
+test("Camera wake captures offscreen, reports activity before waking the Wall, and releases on disable", async (t) => {
+  const origin = await serve(t);
+  const fixture = await extensionFixture(t, origin);
+  const { context, worker } = await fixture.launch({ camera: true });
+  await worker.evaluate(() => {
+    globalThis.wakeCalls = [];
+    // The ChromeOS power method is absent in desktop Chromium.
+    chrome.power.reportActivity = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      wakeCalls.push("activity reported");
+    };
+    const sendMessage = chrome.tabs.sendMessage;
+    chrome.tabs.sendMessage = (...args) => {
+      if (args[1]?.type === "wake") wakeCalls.push("wake sent");
+      return sendMessage(...args);
+    };
+  });
+
+  const setup = await context.newPage();
+  await setup.goto(`chrome-extension://${id}/test-setup.html`);
+  await setup.evaluate(async (serverUrl) => {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+    stream.getTracks().forEach((track) => track.stop());
+    await chrome.storage.local.set({ serverUrl, wakeSensitivity: 0 });
+  }, origin);
+  const opened = context.waitForEvent("page");
+  assert.equal(await setup.evaluate(() => chrome.runtime.sendMessage({ type: "openWall" })), true);
+  const wall = await opened;
+  await setup.close();
+
+  const cameraDocuments = () => worker.evaluate(() => chrome.runtime.getContexts({
+    contextTypes: ["OFFSCREEN_DOCUMENT"],
+  }));
+  const sendState = (cameraWake) => wall.evaluate((cameraWake) => {
+    gocasaDisplay.send({ type: "state", screen: "night-black", cameraWake });
+  }, cameraWake);
+  await sendState(true);
+  await expect(async () => assert.equal((await cameraDocuments()).length, 1));
+  const status = () => worker.evaluate(() => chrome.storage.local.get("cameraWakeStatus"));
+  await expect(async () => assert.deepEqual(await status(), { cameraWakeStatus: "running" }));
+  await wall.waitForFunction(() => window.wallMessage?.type === "wake", null, { timeout: 10000 });
+  assert.deepEqual(await worker.evaluate(() => wakeCalls), ["activity reported", "wake sent"]);
+
+  await sendState(false);
+  await expect(async () => {
+    assert.equal((await cameraDocuments()).length, 0);
+    assert.deepEqual(await status(), { cameraWakeStatus: "off" });
+  });
 });
