@@ -1,0 +1,147 @@
+name: Draft release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      asset_version: ${{ steps.tag.outputs.asset_version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+      - name: Read release tag
+        id: tag
+        env:
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          pattern='^v((0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?))(-rc\.(0|[1-9][0-9]*))?$'
+          if [[ ! "$TAG" =~ $pattern || "$TAG" == v0.0.0 || "$TAG" == v0.0.0-rc.* ]]; then
+            echo 'Expected vX.Y.Z or vX.Y.Z-rc.N with a valid APK and Extension build version.' >&2
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          if (( BASH_REMATCH[2] > 65535 )); then
+            echo 'The Extension build major version must be at most 65535.' >&2
+            exit 1
+          fi
+          prerelease=false
+          if [[ -n "${BASH_REMATCH[5]}" ]]; then
+            prerelease=true
+          fi
+          {
+            echo "version=$version"
+            echo "asset_version=${TAG#v}"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+  apk:
+    name: Signed APK build
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Build unsigned release APK
+        working-directory: android
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: ./gradlew assembleRelease "-PdisplayVersion=$VERSION"
+      - name: Sign and verify release APK
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ASSET_VERSION: ${{ needs.version.outputs.asset_version }}
+        shell: bash
+        run: |
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          keystore="$(mktemp)"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE" | base64 --decode > "$keystore"
+          unset ANDROID_KEYSTORE
+          apk="gocasa-display-$ASSET_VERSION.apk"
+          "$apksigner" sign --ks "$keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$apksigner" verify "$apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: gocasa-display-${{ needs.version.outputs.asset_version }}.apk
+          if-no-files-found: error
+
+  extension:
+    name: Extension build zip
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set manifest version and create zip
+        working-directory: extension
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+          ASSET_VERSION: ${{ needs.version.outputs.asset_version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        shell: bash
+        run: |
+          jq --arg version "$VERSION" --arg tag "$TAG" --arg prerelease "$PRERELEASE" '
+            .version = $version
+            | if $prerelease == "true" then .version_name = $tag else del(.version_name) end
+          ' manifest.json > manifest.release.json
+          mv manifest.release.json manifest.json
+          zip -r "../gocasa-display-extension-$ASSET_VERSION.zip" . -x '.*'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: extension
+          path: gocasa-display-extension-${{ needs.version.outputs.asset_version }}.zip
+          if-no-files-found: error
+
+  draft:
+    name: Create draft GitHub Release
+    needs: [version, apk, extension]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: draft-release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk
+      - uses: actions/download-artifact@v8
+        with:
+          name: extension
+      - name: Create draft with both builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          ASSET_VERSION: ${{ needs.version.outputs.asset_version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        shell: bash
+        run: |
+          # Keep a rerun from creating a second draft or replacing reviewed assets.
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag) | .html_url')"
+          if [[ -n "$existing" ]]; then
+            printf 'A release already exists for %s:\n%s\n' "$TAG" "$existing" >&2
+            exit 1
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --generate-notes --prerelease="$PRERELEASE" \
+            "gocasa-display-$ASSET_VERSION.apk" "gocasa-display-extension-$ASSET_VERSION.zip"
