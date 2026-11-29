@@ -6,11 +6,19 @@ plugins {
 // -PdisplayVersion=X.Y.Z. A local build has no tag and uses 0.0.0.
 val displayVersion = (findProperty("displayVersion") as String?) ?: "0.0.0"
 val (versionMajor, versionMinor, versionPatch) =
-    Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(displayVersion)?.destructured?.toList()?.map(String::toInt)
+    Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(displayVersion)?.destructured?.toList()?.map(String::toLong)
         ?: error("displayVersion must be X.Y.Z, got '$displayVersion'")
 
-// versionCode = X*10000 + Y*100 + Z; Android rejects 0, so the local 0.0.0 build gets 1.
-val displayVersionCode = (versionMajor * 10000 + versionMinor * 100 + versionPatch).coerceAtLeast(1)
+// versionCode = X*10000 + Y*100 + Z. Y and Z must stay below 100 so codes never collide, and the
+// code must fit Android's limit of 2100000000. Android rejects 0, so the local 0.0.0 build gets 1.
+val displayVersionCode = run {
+    require(versionMinor < 100 && versionPatch < 100) {
+        "displayVersion minor and patch must be below 100, got '$displayVersion'"
+    }
+    val code = versionMajor * 10000 + versionMinor * 100 + versionPatch
+    require(code <= 2_100_000_000L) { "displayVersion '$displayVersion' is too large for a versionCode" }
+    code.coerceAtLeast(1L).toInt()
+}
 
 android {
     namespace = "io.github.derusto.gocasa.display"
@@ -26,6 +34,13 @@ android {
 
     buildFeatures {
         buildConfig = true
+    }
+
+    testOptions {
+        unitTests.all {
+            // Lets the version test know which version, if any, this build was given.
+            it.systemProperty("displayVersion.requested", findProperty("displayVersion") ?: "")
+        }
     }
 
     compileOptions {
