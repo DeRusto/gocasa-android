@@ -60,7 +60,7 @@ class WallActivity : Activity() {
 
     private fun showState(state: WallState) {
         // GoCasa's dim clock has a full-page wake link. Keep it tappable.
-        val useOverlay = state.screen == WallScreen.NIGHT_BLACK && !lockScreen()
+        val useOverlay = state.screen == WallScreen.NIGHT_BLACK && !tryLockScreen()
         blackOverlay.visibility = if (useOverlay) View.VISIBLE else View.GONE
         webView.importantForAccessibility = if (useOverlay) {
             View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -69,14 +69,13 @@ class WallActivity : Activity() {
         }
 
         val brightness = when {
-            useOverlay -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF
-            state.screen == WallScreen.NIGHT_DIM -> 0.01f
+            useOverlay || state.screen == WallScreen.NIGHT_DIM -> 0.01f
             else -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         }
         window.attributes = window.attributes.apply { screenBrightness = brightness }
     }
 
-    private fun lockScreen(): Boolean {
+    private fun tryLockScreen(): Boolean {
         if (!settings.realOff) return false
         val policy = getSystemService(DevicePolicyManager::class.java)
         val admin = ComponentName(this, WallDeviceAdminReceiver::class.java)
