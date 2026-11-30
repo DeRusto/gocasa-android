@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
@@ -25,7 +26,8 @@ internal class UpdateSection(private val activity: Activity) {
     private lateinit var update: Button
     private var busy = false
 
-    // Update was tapped and sent the user to allow "Install unknown apps".
+    // Update was tapped and sent the user to allow "Install unknown apps". Android kills the app
+    // when that grant changes, so it is kept in the saved state for the recreated activity.
     private var waitingForInstallGrant = false
     private val onCheck = { if (!busy) refresh() }
 
@@ -105,6 +107,12 @@ internal class UpdateSection(private val activity: Activity) {
         if (activity.packageManager.canRequestPackageInstalls()) update() else refresh(R.string.update_install_apps_needed)
     }
 
+    fun restore(state: Bundle?) {
+        waitingForInstallGrant = state?.getBoolean(STATE_WAITING_FOR_GRANT) == true
+    }
+
+    fun save(state: Bundle) = state.putBoolean(STATE_WAITING_FOR_GRANT, waitingForInstallGrant)
+
     fun stop() {
         UpdateChecks.removeListener(onCheck)
         download.cancel()
@@ -112,5 +120,6 @@ internal class UpdateSection(private val activity: Activity) {
 
     private companion object {
         const val REQUEST_INSTALL_APPS = 31
+        const val STATE_WAITING_FOR_GRANT = "updateWaitingForInstallGrant"
     }
 }

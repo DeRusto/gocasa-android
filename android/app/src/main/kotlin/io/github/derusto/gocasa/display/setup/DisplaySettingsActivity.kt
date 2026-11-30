@@ -35,6 +35,7 @@ class DisplaySettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = WallSettings(this)
+        updates.restore(savedInstanceState)
         val scroll = ScrollView(this).apply { addView(content()) }
         setContentView(scroll)
         // The Wall's update badge opens the update section.
@@ -168,6 +169,11 @@ class DisplaySettingsActivity : Activity() {
             fix.shown(!done || step == SetupStep.SERVER)
         }
         overlayNote.shown(settings.realOff && !status.deviceAdmin)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        updates.save(outState)
     }
 
     override fun onDestroy() {

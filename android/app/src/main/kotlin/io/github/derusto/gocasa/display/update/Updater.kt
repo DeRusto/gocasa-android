@@ -111,7 +111,7 @@ internal object ReleaseCheck {
 
 /** Downloads a release's APK with DownloadManager and builds the system installer's intent. */
 internal class ApkDownload(private val context: Context) {
-    private val downloads = context.getSystemService(DownloadManager::class.java)
+    private val downloads by lazy { context.getSystemService(DownloadManager::class.java) }
     private val main = Handler(Looper.getMainLooper())
     private var polling: Runnable? = null
     private var downloadId: Long? = null

@@ -28,6 +28,20 @@ Build with `-PdisplayVersion=0.1.0` or later: GoCasa's Bridge script needs at le
 
 Always use the Gradle wrapper (`./gradlew`), never a globally installed Gradle.
 
+### Updates
+
+The APK build checks `https://api.github.com/repos/DeRusto/gocasa-android/releases/latest` on launch, every 24 h and from **Check now** in Display settings, and takes the `gocasa-display-<ver>.apk` asset of a newer stable release. To try the whole update on an emulator without a release, build with `-PreleasesApi=<url>` pointing at a stand-in that answers like that endpoint (from the emulator, the host is `10.0.2.2`).
+
+The device test for a download needs "Install unknown apps" already allowed, and Android kills the app when that changes, so set it from outside and run that test directly:
+
+```sh
+./gradlew installDebug installDebugAndroidTest
+adb shell appops set io.github.derusto.gocasa.display REQUEST_INSTALL_PACKAGES allow
+adb shell am instrument -w -e class io.github.derusto.gocasa.display.UpdateDeviceTest io.github.derusto.gocasa.display.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The updater is ported from VACA (Apache 2.0); its licence and notice are in `android/third_party/vaca/`.
+
 ## Install the Extension build on a Chromebook
 
 See the [release README](extension/README.md) for Load unpacked, updates, and signing in after a reboot.
