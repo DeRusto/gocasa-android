@@ -190,8 +190,7 @@ class WallActivity : Activity() {
     private fun promptForCameraOnce(state: WallState) {
         if (!visible || !shouldPromptForCamera(state.cameraWake, cameraPermitted(), settings.cameraPromptShown)) return
         settings.cameraPromptShown = true
-        settings.cameraAsked = true
-        requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
+        DeviceSetup.askForCamera(this, REQUEST_CAMERA)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

@@ -16,7 +16,8 @@ internal class CornerGesture(private val screen: View, cornerSizePx: Float, priv
         val action = when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> hold.down(event.x, event.y, screen.width.toFloat(), screen.height.toFloat())
             MotionEvent.ACTION_MOVE -> hold.move(event.x, event.y, event.pointerCount)
-            MotionEvent.ACTION_POINTER_DOWN -> hold.move(event.x, event.y, event.pointerCount)
+            MotionEvent.ACTION_POINTER_DOWN ->
+                hold.move(event.getX(event.actionIndex), event.getY(event.actionIndex), event.pointerCount)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> hold.up()
             else -> CornerHold.Action.NONE
         }

@@ -75,9 +75,14 @@ internal object DeviceSetup {
         if (settings.cameraAsked && !activity.shouldShowRequestPermissionRationale(permission)) {
             start(activity, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
         } else {
-            settings.cameraAsked = true
-            activity.requestPermissions(arrayOf(permission), REQUEST_STEP)
+            askForCamera(activity, REQUEST_STEP)
         }
+    }
+
+    /** The system camera prompt, from setup, Display settings or the Wall. */
+    fun askForCamera(activity: Activity, requestCode: Int) {
+        WallSettings(activity).cameraAsked = true
+        activity.requestPermissions(arrayOf(Manifest.permission.CAMERA), requestCode)
     }
 
     @Suppress("DEPRECATION") // The setup screens only need to know when the system screen closes.
