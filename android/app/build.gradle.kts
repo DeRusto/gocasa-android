@@ -30,6 +30,10 @@ android {
         targetSdk = 36
         versionName = displayVersion
         versionCode = displayVersionCode
+        // The update check. -PreleasesApi=<url> points a test build at a stand-in for GitHub.
+        val releasesApi = (findProperty("releasesApi") as String?)
+            ?: "https://api.github.com/repos/DeRusto/gocasa-android/releases/latest"
+        buildConfigField("String", "RELEASES_API", "\"$releasesApi\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -55,6 +59,7 @@ android {
 }
 
 dependencies {
+    implementation(libs.androidx.core)
     implementation(libs.androidx.webkit)
     testImplementation(libs.junit)
     // A real org.json: the one in android.jar is a stub in unit tests.

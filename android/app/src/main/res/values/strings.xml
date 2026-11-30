@@ -78,5 +78,18 @@
     <string name="settings_black_overlay">Black overlay (screen stays on, at lowest brightness)</string>
     <string name="settings_overlay_without_admin">Screen off isn\'t allowed, so the black overlay is used. Fix it above.</string>
     <string name="settings_version">Version %1$s</string>
+    <string name="settings_updates_title">Version and updates</string>
+    <string name="update_check_now">Check now</string>
+    <string name="update_install">Update</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">You\'re up to date.</string>
+    <string name="update_check_failed">Couldn\'t check for updates. Try again later.</string>
+    <string name="update_available">Version %1$s is available. Tap Update to download it, then confirm the install.</string>
+    <string name="update_downloading">Downloading version %1$s…</string>
+    <string name="update_download_failed">The download failed. Check the network and try again.</string>
+    <string name="update_confirm">Confirm the update in the installer that opened.</string>
+    <string name="update_no_installer">This device has no app installer to open the update.</string>
+    <string name="update_install_apps_needed">To update, allow GoCasa Display to \"Install unknown apps\", then tap Update again.</string>
+    <string name="update_badge">Display app update</string>
     <string name="settings_close">Back to the Wall display</string>
 </resources>

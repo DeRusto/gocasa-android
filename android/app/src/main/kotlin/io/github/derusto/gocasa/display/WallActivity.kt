@@ -33,6 +33,8 @@ import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
 import io.github.derusto.gocasa.display.setup.SetupActivity
 import io.github.derusto.gocasa.display.setup.screenOnLaunch
 import io.github.derusto.gocasa.display.setup.shouldPromptForCamera
+import io.github.derusto.gocasa.display.update.UpdateBadge
+import io.github.derusto.gocasa.display.update.UpdateChecks
 
 class WallActivity : Activity() {
     private lateinit var settings: WallSettings
@@ -56,6 +58,7 @@ class WallActivity : Activity() {
     private lateinit var recovery: ServerRecovery
     private var shownServer: SavedServer? = null
     private lateinit var corner: CornerGesture
+    private lateinit var updateBadge: UpdateBadge
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,9 +78,11 @@ class WallActivity : Activity() {
             isClickable = true // Consume touches while Night mode shows the black screen.
         }
         recovery = ServerRecovery(this, settings, ::load, ::pickServer)
+        updateBadge = UpdateBadge(this)
         val screen = FrameLayout(this).apply {
             addView(webView, FrameLayout.LayoutParams(-1, -1))
             addView(recovery.cantReachScreen, FrameLayout.LayoutParams(-1, -1))
+            addView(updateBadge.view, updateBadge.layoutParams)
             addView(blackOverlay, FrameLayout.LayoutParams(-1, -1))
         }
         setContentView(screen)
@@ -85,6 +90,7 @@ class WallActivity : Activity() {
             startActivity(Intent(this, DisplaySettingsActivity::class.java))
         }
 
+        UpdateChecks.startDaily(this)
         registerReceiver(screenOn, IntentFilter(Intent.ACTION_SCREEN_ON))
         CameraWakeService.wallListener = onCameraWake
         // A Wall the wake had to create. Not again after a rotation.
@@ -106,6 +112,7 @@ class WallActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        updateBadge.refresh() // Display settings may have checked.
         reopenIfServerChanged()
     }
 
@@ -224,6 +231,7 @@ class WallActivity : Activity() {
         promptForCameraOnce(state)
         updateCameraWake()
         sendPendingWake()
+        updateBadge.showFor(state.screen)
 
         // GoCasa's dim clock has a full-page wake link. Keep it tappable.
         val useOverlay = state.screen == WallScreen.NIGHT_BLACK && !tryLockScreen()
@@ -258,6 +266,7 @@ class WallActivity : Activity() {
     override fun onDestroy() {
         unregisterReceiver(screenOn)
         corner.stop()
+        updateBadge.stop()
         if (CameraWakeService.wallListener === onCameraWake) CameraWakeService.wallListener = null
         recovery.stop()
         (webView.parent as FrameLayout).removeView(webView)
