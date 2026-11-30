@@ -12,15 +12,15 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
-import io.github.derusto.gocasa.display.BuildConfig
 import io.github.derusto.gocasa.display.R
 import io.github.derusto.gocasa.display.WallSettings
 import io.github.derusto.gocasa.display.camerawake.CameraWakeState
 import io.github.derusto.gocasa.display.camerawake.CameraWakeStatus
 import io.github.derusto.gocasa.display.camerawake.CameraWakeStatusBoard
+import io.github.derusto.gocasa.display.update.UpdateSection
 import kotlin.math.roundToInt
 
-/** Display settings: each setup step's status with a Fix, Wake sensitivity, the black screen and the version. */
+/** Display settings: each setup step's status with a Fix, Wake sensitivity, the black screen, the version and update. */
 class DisplaySettingsActivity : Activity() {
     private lateinit var settings: WallSettings
     private val stepRows = mutableMapOf<SetupStep, Pair<TextView, Button>>()
@@ -30,11 +30,18 @@ class DisplaySettingsActivity : Activity() {
     private lateinit var realOff: RadioButton
     private lateinit var overlayNote: TextView
     private val onCameraStatus: (CameraWakeStatus) -> Unit = ::showCameraStatus
+    private val updates = UpdateSection(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = WallSettings(this)
-        setContentView(ScrollView(this).apply { addView(content()) })
+        updates.restore(savedInstanceState)
+        val scroll = ScrollView(this).apply { addView(content()) }
+        setContentView(scroll)
+        // The Wall's update badge opens the update section.
+        if (savedInstanceState == null && intent.getStringExtra(EXTRA_SECTION) == SECTION_UPDATES) {
+            scroll.post { scroll.scrollTo(0, updates.heading.top) }
+        }
     }
 
     private fun content() = LinearLayout(this).apply {
@@ -45,7 +52,7 @@ class DisplaySettingsActivity : Activity() {
         SetupStep.entries.forEach { step -> addView(stepRow(step)) }
         sensitivity()
         screenOff()
-        text(size = 14f, top = 24, value = getString(R.string.settings_version, BuildConfig.VERSION_NAME))
+        updates.addTo(this)
         button(R.string.settings_close) { finish() }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = dp(16) }
     }
 
@@ -136,7 +143,10 @@ class DisplaySettingsActivity : Activity() {
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) = showSteps()
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        showSteps()
+        updates.onActivityResult(requestCode)
+    }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) =
         showSteps()
@@ -161,7 +171,20 @@ class DisplaySettingsActivity : Activity() {
         overlayNote.shown(settings.realOff && !status.deviceAdmin)
     }
 
-    private companion object {
-        const val MAX_SCORE = 255
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        updates.save(outState)
+    }
+
+    override fun onDestroy() {
+        updates.stop()
+        super.onDestroy()
+    }
+
+    companion object {
+        /** Which section to open at: [SECTION_UPDATES]. */
+        const val EXTRA_SECTION = "section"
+        const val SECTION_UPDATES = "updates"
+        private const val MAX_SCORE = 255
     }
 }

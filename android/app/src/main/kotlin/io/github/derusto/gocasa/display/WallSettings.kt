@@ -3,6 +3,7 @@ package io.github.derusto.gocasa.display
 import android.content.Context
 import io.github.derusto.gocasa.display.camerawake.DEFAULT_WAKE_SENSITIVITY
 import io.github.derusto.gocasa.display.server.SavedServer
+import io.github.derusto.gocasa.display.update.LatestRelease
 
 /** Per-device values shared by the Wall Activity and Display settings. */
 internal class WallSettings(context: Context) {
@@ -39,4 +40,15 @@ internal class WallSettings(context: Context) {
     var wakeSensitivity: Double
         get() = preferences.getFloat("wakeSensitivity", DEFAULT_WAKE_SENSITIVITY.toFloat()).toDouble()
         set(value) = preferences.edit().putFloat("wakeSensitivity", value.toFloat()).apply()
+
+    /** The latest stable release the last update check found, or null if it found none. */
+    var latestRelease: LatestRelease?
+        get() {
+            val version = preferences.getString("latestVersion", null) ?: return null
+            return LatestRelease(version, preferences.getString("latestApkUrl", null) ?: return null)
+        }
+        set(value) = preferences.edit()
+            .putString("latestVersion", value?.version)
+            .putString("latestApkUrl", value?.apkUrl)
+            .apply()
 }
