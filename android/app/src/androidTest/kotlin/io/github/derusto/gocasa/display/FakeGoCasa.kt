@@ -22,6 +22,9 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
 
     /** While true, every request gets the 502 a proxy gives in front of a stopped GoCasa. */
     @Volatile var down = false
+
+    /** Script the page runs on load, such as a Bridge `state`. */
+    @Volatile var pageScript = ""
     private val registration = object : NsdManager.RegistrationListener {
         val registered = CountDownLatch(1)
 
@@ -62,7 +65,7 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
                     } else if (requestLine.startsWith("GET /healthz ")) {
                         "ok\n"
                     } else {
-                        "<!doctype html><title>$name</title><body style=\"background:#fff;font:32px sans-serif\"><h1>$name on port $port</h1>"
+                        "<!doctype html><title>$name</title><body style=\"background:#fff;font:32px sans-serif\"><h1>$name on port $port</h1><script>$pageScript</script>"
                     }
                     val type = if (body == "ok\n") "text/plain" else "text/html"
                     val bytes = body.toByteArray()
