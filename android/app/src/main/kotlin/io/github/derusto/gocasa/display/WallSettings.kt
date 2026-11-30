@@ -20,6 +20,21 @@ internal class WallSettings(context: Context) {
         get() = preferences.getBoolean("realOff", true)
         set(value) = preferences.edit().putBoolean("realOff", value).apply()
 
+    /** First-run setup has reached Done once. After that, launch only reopens a lost required step. */
+    var setupFinished: Boolean
+        get() = preferences.getBoolean("setupFinished", false)
+        set(value) = preferences.edit().putBoolean("setupFinished", value).apply()
+
+    /** The camera permission has been asked for at least once, from setup or the Wall. */
+    var cameraAsked: Boolean
+        get() = preferences.getBoolean("cameraAsked", false)
+        set(value) = preferences.edit().putBoolean("cameraAsked", value).apply()
+
+    /** The Wall's one-time camera prompt, for a `state` with Camera wake on, has been shown. */
+    var cameraPromptShown: Boolean
+        get() = preferences.getBoolean("cameraPromptShown", false)
+        set(value) = preferences.edit().putBoolean("cameraPromptShown", value).apply()
+
     /** Wake sensitivity: the score that wakes the screen. Display settings sets it. */
     var wakeSensitivity: Double
         get() = preferences.getFloat("wakeSensitivity", DEFAULT_WAKE_SENSITIVITY.toFloat()).toDouble()

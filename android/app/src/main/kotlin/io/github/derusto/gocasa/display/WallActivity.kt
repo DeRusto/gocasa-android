@@ -14,6 +14,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.webkit.WebResourceError
@@ -26,6 +27,12 @@ import io.github.derusto.gocasa.display.camerawake.CameraWakeAction
 import io.github.derusto.gocasa.display.camerawake.CameraWakeService
 import io.github.derusto.gocasa.display.camerawake.cameraWakeAction
 import io.github.derusto.gocasa.display.server.SavedServer
+import io.github.derusto.gocasa.display.setup.CornerGesture
+import io.github.derusto.gocasa.display.setup.DeviceSetup
+import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
+import io.github.derusto.gocasa.display.setup.SetupActivity
+import io.github.derusto.gocasa.display.setup.screenOnLaunch
+import io.github.derusto.gocasa.display.setup.shouldPromptForCamera
 
 class WallActivity : Activity() {
     private lateinit var settings: WallSettings
@@ -48,6 +55,7 @@ class WallActivity : Activity() {
     }
     private lateinit var recovery: ServerRecovery
     private var shownServer: SavedServer? = null
+    private lateinit var corner: CornerGesture
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,18 +75,22 @@ class WallActivity : Activity() {
             isClickable = true // Consume touches while Night mode shows the black screen.
         }
         recovery = ServerRecovery(this, settings, ::load, ::pickServer)
-        setContentView(FrameLayout(this).apply {
+        val screen = FrameLayout(this).apply {
             addView(webView, FrameLayout.LayoutParams(-1, -1))
             addView(recovery.cantReachScreen, FrameLayout.LayoutParams(-1, -1))
             addView(blackOverlay, FrameLayout.LayoutParams(-1, -1))
-        })
+        }
+        setContentView(screen)
+        corner = CornerGesture(screen, CORNER_DP * resources.displayMetrics.density) {
+            startActivity(Intent(this, DisplaySettingsActivity::class.java))
+        }
 
         registerReceiver(screenOn, IntentFilter(Intent.ACTION_SCREEN_ON))
         CameraWakeService.wallListener = onCameraWake
         // A Wall the wake had to create. Not again after a rotation.
         if (savedInstanceState == null && intent.action == ACTION_CAMERA_WAKE) onCameraWake()
 
-        // Without a server, onResume opens the picker.
+        // Without a server, onResume opens setup.
         val server = settings.savedServer ?: return
         shownServer = server
         originOf(server)?.let { origin ->
@@ -98,8 +110,15 @@ class WallActivity : Activity() {
     }
 
     private fun reopenIfServerChanged() {
-        val server = settings.savedServer ?: return pickServer()
+        // First-run setup until it has finished, then a lost server or Home app reopens that step.
+        screenOnLaunch(settings.setupFinished, DeviceSetup.status(this))?.let { return SetupActivity.open(this, it) }
+        val server = settings.savedServer ?: return
         if (server != shownServer) load(server)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        corner.onTouch(event)
+        return super.dispatchTouchEvent(event)
     }
 
     private fun load(server: SavedServer) {
@@ -165,8 +184,21 @@ class WallActivity : Activity() {
         if (cameraWake == true) page?.sendWake()
     }
 
+    private fun cameraPermitted() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    // GoCasa turned Camera wake on, but the camera was refused or skipped in setup: ask once.
+    private fun promptForCameraOnce(state: WallState) {
+        if (!visible || !shouldPromptForCamera(state.cameraWake, cameraPermitted(), settings.cameraPromptShown)) return
+        settings.cameraPromptShown = true
+        DeviceSetup.askForCamera(this, REQUEST_CAMERA)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == REQUEST_CAMERA) updateCameraWake()
+    }
+
     private fun updateCameraWake() {
-        val permitted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val permitted = cameraPermitted()
         when (cameraWakeAction(cameraWake, visible, permitted)) {
             CameraWakeAction.START -> CameraWakeService.start(this)
             CameraWakeAction.STOP -> CameraWakeService.stop(this)
@@ -189,6 +221,7 @@ class WallActivity : Activity() {
 
     private fun showState(state: WallState) {
         cameraWake = state.cameraWake
+        promptForCameraOnce(state)
         updateCameraWake()
         sendPendingWake()
 
@@ -224,6 +257,7 @@ class WallActivity : Activity() {
 
     override fun onDestroy() {
         unregisterReceiver(screenOn)
+        corner.stop()
         if (CameraWakeService.wallListener === onCameraWake) CameraWakeService.wallListener = null
         recovery.stop()
         (webView.parent as FrameLayout).removeView(webView)
@@ -234,5 +268,7 @@ class WallActivity : Activity() {
     companion object {
         /** The Camera wake service's launch of the Wall. */
         const val ACTION_CAMERA_WAKE = "io.github.derusto.gocasa.display.CAMERA_WAKE"
+        private const val REQUEST_CAMERA = 1
+        private const val CORNER_DP = 64
     }
 }

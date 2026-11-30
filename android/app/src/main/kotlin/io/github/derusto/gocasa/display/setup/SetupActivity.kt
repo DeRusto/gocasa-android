@@ -1,0 +1,196 @@
+package io.github.derusto.gocasa.display.setup
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import io.github.derusto.gocasa.display.R
+import io.github.derusto.gocasa.display.WallActivity
+import io.github.derusto.gocasa.display.WallSettings
+
+/**
+ * First-run setup: Welcome → Server → Home app → Device admin → Camera → Lock screen → Done.
+ * Opened at one step only, it reopens a required step lost since setup finished.
+ */
+class SetupActivity : Activity() {
+    private lateinit var settings: WallSettings
+    private lateinit var screen: SetupScreen
+    private var singleStep = false
+
+    private lateinit var title: TextView
+    private lateinit var body: TextView
+    private lateinit var loss: TextView
+    private lateinit var status: TextView
+    private lateinit var action: Button
+    private lateinit var back: Button
+    private lateinit var next: Button
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        settings = WallSettings(this)
+        readIntent(intent)
+        savedInstanceState?.getString(EXTRA_SCREEN)?.let { screen = SetupScreen.valueOf(it) }
+        setContentView(ScrollView(this).apply { addView(content()) })
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                OnBackInvokedCallback(::goBack),
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readIntent(intent)
+    }
+
+    private fun readIntent(intent: Intent) {
+        screen = intent.getStringExtra(EXTRA_SCREEN)?.let(SetupScreen::valueOf) ?: SetupScreen.WELCOME
+        singleStep = intent.getBooleanExtra(EXTRA_SINGLE_STEP, false)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(EXTRA_SCREEN, screen.name)
+    }
+
+    private fun content() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        val pad = dp(32)
+        setPadding(pad, pad, pad, pad)
+        title = text(size = 28f, top = 0)
+        body = text(top = 16)
+        loss = text(color = WARNING_COLOR, top = 16)
+        status = text(color = OK_COLOR, top = 16)
+        action = button(R.string.setup_start) { act() }
+        addView(LinearLayout(context).apply {
+            setPadding(0, dp(24), 0, 0)
+            back = button(R.string.setup_back) { goBack() }
+            next = button(R.string.setup_next) { goNext() }
+        })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        render() // A system screen may have granted or taken something meanwhile.
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == DeviceSetup.REQUEST_STEP) advanceIfDone()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == DeviceSetup.REQUEST_STEP) advanceIfDone()
+    }
+
+    private fun advanceIfDone() {
+        val step = screen.step ?: return
+        if (DeviceSetup.status(this).isDone(step)) goNext() else render()
+    }
+
+    private fun render() {
+        val setupStatus = DeviceSetup.status(this)
+        val step = screen.step
+        val done = step != null && setupStatus.isDone(step)
+        when (screen) {
+            SetupScreen.WELCOME -> show(R.string.setup_welcome_title, R.string.setup_welcome_body)
+            SetupScreen.DONE -> show(R.string.setup_done_title, R.string.setup_done_body)
+            else -> show(step!!.copy.title, step.copy.body)
+        }
+        // A screen lock that is already None needs no warning or settings button.
+        val nothingToAsk = done && step == SetupStep.LOCK_SCREEN
+        body.shown(!nothingToAsk)
+        loss.shown(step != null && !done)
+        step?.let { loss.setText(it.copy.loss) }
+        status.shown(done)
+        if (done) status.text = doneText(step!!)
+
+        action.shown(step == null || !nothingToAsk && (!done || step == SetupStep.SERVER))
+        action.setText(
+            when (screen) {
+                SetupScreen.WELCOME -> R.string.setup_start
+                SetupScreen.DONE -> R.string.setup_open_wall
+                SetupScreen.SERVER -> if (done) R.string.settings_change_server else R.string.setup_server_action
+                else -> step!!.copy.action
+            },
+        )
+        back.shown(!singleStep && screen != SetupScreen.WELCOME && screen != SetupScreen.DONE)
+        next.shown(step != null)
+        next.isEnabled = setupStatus.canLeave(screen)
+        next.setText(
+            when {
+                singleStep -> R.string.settings_close
+                done || step?.required == true -> R.string.setup_next
+                else -> R.string.setup_skip
+            },
+        )
+    }
+
+    private fun show(titleText: Int, bodyText: Int) {
+        title.setText(titleText)
+        body.setText(bodyText)
+    }
+
+    private fun doneText(step: SetupStep): String {
+        if (step != SetupStep.SERVER) return getString(step.copy.done)
+        val server = settings.savedServer!!
+        return getString(R.string.setup_server_done, server.name ?: server.url)
+    }
+
+    private fun act() {
+        when (screen) {
+            SetupScreen.WELCOME -> goNext()
+            SetupScreen.DONE -> openWall()
+            else -> DeviceSetup.fix(this, screen.step!!)
+        }
+    }
+
+    private fun goNext() {
+        if (!DeviceSetup.status(this).canLeave(screen)) return render()
+        if (singleStep) return openWall()
+        screen = screen.next() ?: return openWall()
+        render()
+    }
+
+    private fun goBack() {
+        if (singleStep || screen == SetupScreen.DONE) return
+        val previous = SetupScreen.entries.getOrNull(screen.ordinal - 1) ?: return
+        screen = previous
+        render()
+    }
+
+    // Back where predictive back is off (API 33 and older): the same as the callback.
+    @SuppressLint("GestureBackNavigation")
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = goBack()
+
+    private fun openWall() {
+        if (!singleStep) settings.setupFinished = true
+        startActivity(Intent(this, WallActivity::class.java))
+        finish()
+    }
+
+    companion object {
+        private const val EXTRA_SCREEN = "screen"
+        private const val EXTRA_SINGLE_STEP = "singleStep"
+
+        /** Opens setup at [screen]: the whole flow from Welcome, or only that one step. */
+        fun open(context: Context, screen: SetupScreen) {
+            context.startActivity(
+                Intent(context, SetupActivity::class.java)
+                    .putExtra(EXTRA_SCREEN, screen.name)
+                    .putExtra(EXTRA_SINGLE_STEP, screen != SetupScreen.WELCOME),
+            )
+        }
+    }
+}

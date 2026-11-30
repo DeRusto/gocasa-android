@@ -1,16 +1,9 @@
 package io.github.derusto.gocasa.display
 
-import android.app.Activity
-import android.content.Intent
-import android.graphics.Bitmap
 import android.view.View
-import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.Button
-import android.widget.TextView
-import androidx.test.platform.app.InstrumentationRegistry
 import io.github.derusto.gocasa.display.server.SavedServer
-import java.io.File
 import java.net.ServerSocket
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -20,20 +13,23 @@ import org.junit.Test
 
 /** Server discovery and recovery on a real device or emulator, against stand-in GoCasa servers. */
 class ServerDiscoveryDeviceTest {
-    private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val context = instrumentation.targetContext
+    private val device = DeviceTestSupport()
+    private val instrumentation = device.instrumentation
+    private val context = device.context
     private val settings = WallSettings(context)
     private val servers = mutableListOf<FakeGoCasa>()
-    private val activities = mutableListOf<Activity>()
 
     @Before
     fun forgetServer() {
         settings.savedServer = null
+        // These tests are about the Wall after setup, so setup mustn't open over it.
+        settings.setupFinished = true
+        device.holdHomeRole()
     }
 
     @After
     fun cleanUp() {
-        activities.forEach { instrumentation.runOnMainSync { it.finish() } }
+        device.finishAll()
         servers.forEach(FakeGoCasa::close)
         settings.savedServer = null
     }
@@ -98,43 +94,18 @@ class ServerDiscoveryDeviceTest {
 
     private fun advertise(name: String, ver: String) = FakeGoCasa(context, name, ver).also { servers += it }
 
-    private fun <T : Activity> launch(type: Class<T>): T {
-        val intent = Intent(context, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        @Suppress("UNCHECKED_CAST")
-        return (instrumentation.startActivitySync(intent) as T).also { activities += it }
-    }
+    private fun <T : android.app.Activity> launch(type: Class<T>) = device.launch(type)
 
-    private fun waitFor(activity: Activity, timeoutMs: Long = 20_000, check: (View) -> Boolean) = waitUntil(timeoutMs) {
-        var result = false
-        instrumentation.runOnMainSync { result = check(activity.window.decorView) }
-        result
-    }
+    private fun waitFor(activity: android.app.Activity, timeoutMs: Long = 20_000, check: (View) -> Boolean) =
+        device.waitFor(activity, timeoutMs, check)
 
-    private fun waitUntil(timeoutMs: Long, check: () -> Boolean): Boolean {
-        val end = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < end) {
-            if (check()) return true
-            Thread.sleep(250)
-        }
-        return check()
-    }
+    private fun waitUntil(timeoutMs: Long, check: () -> Boolean) = device.waitUntil(timeoutMs, check)
 
-    private fun shownText(root: View, text: String) = find(root) { it is TextView && it.isShown && it.text.toString() == text } != null
+    private fun shownText(root: View, text: String) = device.shownText(root, text)
 
-    private fun find(view: View, match: (View) -> Boolean): View? {
-        if (match(view)) return view
-        if (view is ViewGroup) for (i in 0 until view.childCount) find(view.getChildAt(i), match)?.let { return it }
-        return null
-    }
+    private fun find(view: View, match: (View) -> Boolean) = device.find(view, match)
 
     private fun unusedPort() = ServerSocket(0).use { it.localPort }
 
-    /** Saved for the proof: `adb pull /sdcard/Android/data/<package>/files/`. */
-    private fun screenshot(name: String) {
-        instrumentation.waitForIdleSync()
-        val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
-        File(context.getExternalFilesDir(null), "$name.png").outputStream().use {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
-        }
-    }
+    private fun screenshot(name: String) = device.screenshot(name)
 }

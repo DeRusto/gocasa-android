@@ -175,7 +175,8 @@ class ServerPickerActivity : Activity() {
 
     private fun connect(server: SavedServer) {
         settings.savedServer = server
-        startActivity(Intent(this, WallActivity::class.java))
+        // Setup and Display settings open the picker for a result and carry on from there.
+        if (callingActivity != null) setResult(RESULT_OK) else startActivity(Intent(this, WallActivity::class.java))
         finish()
     }
 
