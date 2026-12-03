@@ -25,7 +25,7 @@ class DisplaySettingsDeviceTest {
     fun setUp() {
         context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
         device.holdHomeRole()
-        server = FakeGoCasa(context, "GoCasa PIN", "v1.2.0")
+        server = FakeGoCasa(context, "GoCasa PIN")
         settings.setupFinished = true
         settings.savedServer = SavedServer("GoCasa PIN", "http://127.0.0.1:${server.port}/")
     }
@@ -105,11 +105,9 @@ class DisplaySettingsDeviceTest {
         assertTrue(bridgeIsPresent(memberDisplay))
         assertEquals(1f, memberDisplay.window.attributes.screenBrightness, 0f)
         assertTrue(device.waitUntil(10_000) { CameraWakeStatusBoard.status.state == CameraWakeState.OFF })
-        assertTrue(device.waitUntil(10_000) {
-            val activeClients = device.shell("dumpsys media.camera")
-                .substringAfter("Active Camera Clients:", "").substringBefore("Allowed user IDs:")
-            activeClients.isNotBlank() && !activeClients.contains(context.packageName)
-        })
+        val activeClients = device.shell("dumpsys media.camera")
+            .substringAfter("Active Camera Clients:", "").substringBefore("Allowed user IDs:")
+        assertTrue(activeClients.isNotBlank() && !activeClients.contains(context.packageName))
         assertEquals(DisplayMode.MEMBER, WallSettings(context).displayMode)
         device.screenshot("member-display")
 
@@ -161,11 +159,17 @@ class DisplaySettingsDeviceTest {
     @Test
     fun recoveryStaysAvailableWhenThePageFailsButHealthStillAnswers() {
         settings.showMember(3)
-        server.memberPageDown = true
         val member = device.launch(WallActivity::class.java)
-        assertTrue(device.waitFor(member) { device.shownText(it, "Pick again") })
+        assertMemberPage(member, 3)
+        server.memberPageDown = true
+        device.instrumentation.runOnMainSync {
+            val web = device.find(member.window.decorView) { it is WebView && it.isShown } as WebView
+            web.reload()
+        }
+        assertTrue(device.waitFor(member) { device.shownText(it, "Can't reach GoCasa, retrying") })
         val checks = server.healthChecks
         assertTrue(device.waitUntil(15_000) { server.healthChecks > checks })
+        assertTrue(device.waitFor(member) { device.shownText(it, "Can't reach GoCasa, retrying") })
         assertTrue(device.waitFor(member) { device.shownText(it, "Pick again") })
 
         server.memberPageDown = false

@@ -110,11 +110,13 @@ internal class MemberDisplay(
             val members = GoCasaApi(reached.url).members()
             main.post {
                 if (!active || server != reached) return@post
+                val showingUnavailable = unavailable.visibility == View.VISIBLE
+                // A failed list request can't reverse a confirmed unavailable state.
+                val needsFirstLoad = webView == null && (!showingUnavailable || members != null)
                 when {
                     members != null && members.none { it.id == id } -> showUnavailable()
-                    reloadNeeded || webView == null && (members != null || unavailable.visibility != View.VISIBLE) ->
-                        loadPage(reached, id)
-                    committed || unavailable.visibility == View.VISIBLE -> recovery.memberReached()
+                    reloadNeeded || needsFirstLoad -> loadPage(reached, id)
+                    committed || showingUnavailable -> recovery.memberReached()
                 }
             }
         }
@@ -206,6 +208,7 @@ internal class MemberDisplay(
         }
 
         private fun failPage(page: WebView) {
+            keepLastPage()
             failed = true
             committed = false
             page.visibility = View.INVISIBLE

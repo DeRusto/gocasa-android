@@ -48,7 +48,8 @@ class CameraWakeService : Service() {
     @Volatile private var stopping = false
 
     // Touched only on the camera thread.
-    private var openingCamera = false
+    private var pendingOpens = 0
+    private val closingCameras = mutableSetOf<CameraDevice>()
     private var cameraCleanupStarted = false
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
@@ -108,7 +109,7 @@ class CameraWakeService : Service() {
 
     // The last camera open may still be delivering its callback on this thread.
     private fun finishCameraCleanup() {
-        if (!cameraCleanupStarted || openingCamera) return
+        if (!cameraCleanupStarted || pendingOpens != 0 || closingCameras.isNotEmpty()) return
         cameraCleanupStarted = false
         thread.quitSafely()
         main.post {
@@ -168,27 +169,47 @@ class CameraWakeService : Service() {
         val frames = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2)
         frames.setOnImageAvailableListener({ onImage(it) }, camera)
         reader = frames
-        openingCamera = true
-        try {
-            manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
-                override fun onOpened(opened: CameraDevice) {
-                    openingCamera = false
-                    if (stopping || settings.displayMode != DisplayMode.WALL) {
-                        opened.close()
-                    } else {
-                        device = opened
-                        startCapture(opened, frames)
-                    }
-                    finishCameraCleanup()
+        val callback = object : CameraDevice.StateCallback() {
+            private var openPending = true
+
+            fun openCompleted() {
+                if (!openPending) return
+                openPending = false
+                pendingOpens--
+            }
+
+            override fun onOpened(opened: CameraDevice) {
+                openCompleted()
+                if (stopping || settings.displayMode != DisplayMode.WALL) {
+                    closeCamera(opened)
+                } else {
+                    device = opened
+                    startCapture(opened, frames)
                 }
+                finishCameraCleanup()
+            }
 
-                override fun onDisconnected(closed: CameraDevice) = onCameraLost(closed, "disconnected")
+            override fun onDisconnected(closed: CameraDevice) {
+                openCompleted()
+                onCameraLost(closed, "disconnected")
+            }
 
-                override fun onError(closed: CameraDevice, error: Int) = onCameraLost(closed, "error $error")
-            }, camera)
+            override fun onError(closed: CameraDevice, error: Int) {
+                openCompleted()
+                onCameraLost(closed, "error $error")
+            }
+
+            override fun onClosed(closed: CameraDevice) {
+                closingCameras.remove(closed)
+                finishCameraCleanup()
+            }
+        }
+        pendingOpens++
+        try {
+            manager.openCamera(cameraId, callback, camera)
         } catch (e: Exception) {
             // CameraAccessException, or SecurityException if the permission was taken away.
-            openingCamera = false
+            callback.openCompleted()
             retryLater(CameraWakeState.NOT_SENDING_FRAMES, "can't open camera $cameraId: $e")
         }
     }
@@ -227,14 +248,13 @@ class CameraWakeService : Service() {
     }
 
     private fun onCameraLost(closed: CameraDevice, why: String) {
-        openingCamera = false
         if (stopping) {
-            closed.close()
+            closeCamera(closed)
             finishCameraCleanup()
         } else if (device === closed) {
             retryLater(CameraWakeState.NOT_SENDING_FRAMES, "camera $why")
         } else {
-            closed.close()
+            closeCamera(closed)
         }
     }
 
@@ -309,13 +329,18 @@ class CameraWakeService : Service() {
     private fun releaseCamera() {
         camera.removeCallbacks(reopenCamera)
         session?.close()
-        device?.close()
+        device?.let(::closeCamera)
         reader?.close()
         session = null
         device = null
         reader = null
         detector = null
         gate = FrameRateGate()
+    }
+
+    private fun closeCamera(camera: CameraDevice) {
+        // The release signal is onClosed, delivered later on the camera thread.
+        if (closingCameras.add(camera)) camera.close()
     }
 
     private fun facingOf(manager: CameraManager, id: String): CameraFacing =

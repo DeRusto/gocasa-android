@@ -12,9 +12,9 @@ import org.json.JSONObject
 
 /**
  * A stand-in GoCasa on this device: answers `/healthz` and serves a page naming itself, and
- * advertises `_gocasa._tcp` with NsdManager under [requestedName].
+ * optionally advertises `_gocasa._tcp` with NsdManager under [requestedName].
  */
-internal class FakeGoCasa(context: Context, requestedName: String, ver: String) : Closeable {
+internal class FakeGoCasa(context: Context, requestedName: String, ver: String? = null) : Closeable {
     private val socket = ServerSocket(0)
     private val nsd = context.getSystemService(NsdManager::class.java)
     val port get() = socket.localPort
@@ -49,15 +49,17 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
 
     init {
         thread(isDaemon = true) { serve() }
-        val info = NsdServiceInfo().apply {
-            serviceName = requestedName
-            serviceType = "_gocasa._tcp"
-            port = socket.localPort
-            setAttribute("txtvers", "1")
-            setAttribute("ver", ver)
+        if (ver != null) {
+            val info = NsdServiceInfo().apply {
+                serviceName = requestedName
+                serviceType = "_gocasa._tcp"
+                port = socket.localPort
+                setAttribute("txtvers", "1")
+                setAttribute("ver", ver)
+            }
+            nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registration)
+            check(registration.registered.await(10, TimeUnit.SECONDS)) { "$requestedName wasn't advertised" }
         }
-        nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registration)
-        check(registration.registered.await(10, TimeUnit.SECONDS)) { "$requestedName wasn't advertised" }
     }
 
     private fun serve() {
@@ -120,7 +122,7 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
     }
 
     override fun close() {
-        runCatching { nsd.unregisterService(registration) }
+        if (registration.registered.count == 0L) runCatching { nsd.unregisterService(registration) }
         socket.close()
     }
 }
