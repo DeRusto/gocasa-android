@@ -26,6 +26,7 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
 
     /** Script the page runs on load, such as a Bridge `state`. */
     @Volatile var pageScript = ""
+    @Volatile var miaAvailable = true
     @Volatile var pinResult = "yes"
     @Volatile var pinChecks = 0
     @Volatile var healthChecks = 0
@@ -68,12 +69,18 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
                     val headers = generateSequence(input::readLine).takeWhile { it.isNotEmpty() }.toList()
                     val isMembers = requestLine.startsWith("GET /api/v1/members ")
                     val isPin = requestLine.startsWith("POST /api/v1/pin ")
-                    val status = if (down) "502 Bad Gateway" else "200 OK"
+                    val memberId = Regex("""GET /members/(\d+) """).find(requestLine)?.groupValues?.get(1)
+                    val unavailable = memberId == "3" && !miaAvailable
+                    val status = when {
+                        down -> "502 Bad Gateway"
+                        unavailable -> "404 Not Found"
+                        else -> "200 OK"
+                    }
                     val body = if (down) {
                         "proxy error"
                     } else if (isMembers) {
-                        """[{"id":3,"name":"Mia","color":"#f4a261","avatarUrl":null,"admin":false},
-                            {"id":1,"name":"Sam","color":"#2a9d8f","avatarUrl":null,"admin":true}]"""
+                        val mia = """{"id":3,"name":"Mia","color":"#f4a261","avatarUrl":null,"admin":false},"""
+                        """[${if (miaAvailable) mia else ""}{"id":1,"name":"Sam","color":"#2a9d8f","avatarUrl":null,"admin":true}]"""
                     } else if (isPin) {
                         val length = headers.first { it.startsWith("Content-Length:", ignoreCase = true) }
                             .substringAfter(':').trim().toInt()
@@ -88,6 +95,10 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
                     } else if (requestLine.startsWith("GET /healthz ")) {
                         healthChecks++
                         "ok\n"
+                    } else if (unavailable) {
+                        "<h1>This Member page isn't available. Ask an Admin to choose another Member.</h1>"
+                    } else if (memberId != null) {
+                        "<h1>Member $memberId</h1><script>$pageScript</script>"
                     } else {
                         "<!doctype html><title>$name</title><body style=\"background:#fff;font:32px sans-serif\"><h1>$name on port $port</h1><script>$pageScript</script>"
                     }

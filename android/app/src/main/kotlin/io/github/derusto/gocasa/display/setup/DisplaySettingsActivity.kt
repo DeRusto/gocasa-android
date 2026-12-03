@@ -1,6 +1,7 @@
 package io.github.derusto.gocasa.display.setup
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
@@ -15,11 +16,13 @@ import android.widget.TextView
 import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.R
 import io.github.derusto.gocasa.display.WallSettings
+import io.github.derusto.gocasa.display.camerawake.CameraWakeService
 import io.github.derusto.gocasa.display.camerawake.CameraWakeState
 import io.github.derusto.gocasa.display.camerawake.CameraWakeStatus
 import io.github.derusto.gocasa.display.camerawake.CameraWakeStatusBoard
-import io.github.derusto.gocasa.display.server.AdminPinApi
+import io.github.derusto.gocasa.display.server.GoCasaApi
 import io.github.derusto.gocasa.display.update.UpdateSection
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 /** Display settings: each setup step's status with a Fix, Wake sensitivity, the black screen, the version and update. */
@@ -36,6 +39,8 @@ class DisplaySettingsActivity : Activity() {
     private var gate: AdminPinGate? = null
     private var unlocked = false
     private var serverUrl: String? = null
+    private val memberLoader = Executors.newSingleThreadExecutor()
+    private var memberDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,7 +50,7 @@ class DisplaySettingsActivity : Activity() {
 
     private fun showPinGate() {
         serverUrl = settings.savedServer?.url
-        val pinGate = AdminPinGate(this, serverUrl?.let(::AdminPinApi), ::unlock, ::finish)
+        val pinGate = AdminPinGate(this, serverUrl?.let(::GoCasaApi), ::unlock, ::finish)
         gate = pinGate
         setContentView(pinGate.view)
     }
@@ -75,6 +80,7 @@ class DisplaySettingsActivity : Activity() {
         setPadding(pad, pad, pad, pad)
         text(size = 28f, top = 0, value = getString(R.string.settings_title))
         modeSwitch()
+        if (settings.displayMode == DisplayMode.MEMBER) button(R.string.member_choose, ::chooseMember)
         SetupStep.entries.forEach { step -> addView(stepRow(step)) }
         if (settings.displayMode == DisplayMode.WALL) {
             sensitivity()
@@ -93,12 +99,13 @@ class DisplaySettingsActivity : Activity() {
         val selectedId = if (current == DisplayMode.WALL) wall.id else member.id
         group.check(selectedId)
         addView(group)
-        text(size = 15f, value = getString(R.string.display_mode_member_note))
         val apply = button(R.string.display_mode_apply) {
             if (settings.savedServer?.url != serverUrl) {
                 recreate()
+            } else if (member.isChecked) {
+                chooseMember()
             } else {
-                settings.displayMode = if (member.isChecked) DisplayMode.MEMBER else DisplayMode.WALL
+                settings.displayMode = DisplayMode.WALL
                 finish()
             }
         }
@@ -107,6 +114,43 @@ class DisplaySettingsActivity : Activity() {
             apply.isEnabled = checked != selectedId
         }
     }
+
+    private fun chooseMember() {
+        val url = serverUrl ?: return
+        val dialog = memberDialogBuilder().setMessage(R.string.member_loading_list).show()
+        memberDialog = dialog
+        memberLoader.execute {
+            val members = GoCasaApi(url).members()
+            runOnUiThread {
+                if (!dialog.isShowing || isFinishing || isDestroyed) return@runOnUiThread
+                dialog.dismiss()
+                if (settings.savedServer?.url != url) {
+                    recreate()
+                    return@runOnUiThread
+                }
+                val choices = memberDialogBuilder()
+                when {
+                    members == null -> choices.setMessage(R.string.member_list_unavailable)
+                        .setPositiveButton(R.string.admin_pin_retry) { _, _ -> chooseMember() }
+                    members.isEmpty() -> choices.setMessage(R.string.member_list_empty)
+                    else -> choices.setItems(members.map { it.name }.toTypedArray()) { _, index ->
+                        if (settings.savedServer?.url != url) {
+                            recreate()
+                        } else {
+                            settings.showMember(members[index].id)
+                            CameraWakeService.stop(this)
+                            finish()
+                        }
+                    }
+                }
+                memberDialog = choices.show()
+            }
+        }
+    }
+
+    private fun memberDialogBuilder() = AlertDialog.Builder(this)
+        .setTitle(R.string.member_choose)
+        .setNegativeButton(android.R.string.cancel, null)
 
     private fun stepRow(step: SetupStep) = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
@@ -191,6 +235,8 @@ class DisplaySettingsActivity : Activity() {
     }
 
     override fun onStop() {
+        memberDialog?.dismiss()
+        memberDialog = null
         gate?.close()
         gate = null
         CameraWakeStatusBoard.removeListener(onCameraStatus)
@@ -242,6 +288,7 @@ class DisplaySettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
+        memberLoader.shutdownNow()
         updates.stop()
         super.onDestroy()
     }

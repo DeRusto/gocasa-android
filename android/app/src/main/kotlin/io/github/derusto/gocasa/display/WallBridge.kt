@@ -54,7 +54,7 @@ internal class WallPage {
 internal object WallBridge {
     private const val TRANSPORT = "gocasaDisplayTransport"
 
-    fun install(webView: WebView, origin: String, onState: (WallState) -> Unit): WallPage? {
+    fun install(webView: WebView, origin: String, onState: ((WallState) -> Unit)? = null): WallPage? {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return null
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return null
 
@@ -62,7 +62,7 @@ internal object WallBridge {
         val allowedOrigins = setOf(origin)
         WebViewCompat.addWebMessageListener(webView, TRANSPORT, allowedOrigins) {
                 _, message, sourceOrigin, isMainFrame, replyProxy ->
-            if (isMainFrame && originOf(sourceOrigin) == origin) {
+            if (onState != null && isMainFrame && originOf(sourceOrigin) == origin) {
                 page.replyProxy = replyProxy
                 message.data?.let(WallState::fromMessage)?.let(onState)
             }

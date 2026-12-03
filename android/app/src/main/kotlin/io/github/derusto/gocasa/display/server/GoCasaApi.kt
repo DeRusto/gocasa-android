@@ -7,22 +7,22 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-internal data class AdminMember(val id: Long, val name: String)
+internal data class DisplayMember(val id: Long, val name: String, val admin: Boolean)
 
 internal enum class PinResult { YES, NO, BLOCKED, UNAVAILABLE }
 
 /** Native client for the saved GoCasa server. Call from a worker thread. */
-internal class AdminPinApi(private val serverUrl: String) {
-    /** Null means the list could not be loaded. An empty list means GoCasa has no Admins. */
-    fun admins(): List<AdminMember>? = request("members")?.let { body ->
+internal class GoCasaApi(private val serverUrl: String) {
+    fun admins(): List<DisplayMember>? = members()?.filter { it.admin }
+
+    /** The v1 list contains only active non-pet Members. Null means it could not be loaded. */
+    fun members(): List<DisplayMember>? = request("members")?.let { body ->
         try {
             val members = JSONArray(body)
             buildList {
                 for (index in 0 until members.length()) {
                     val member = members.getJSONObject(index)
-                    if (member.opt("admin") == true) {
-                        add(AdminMember(member.getLong("id"), member.getString("name")))
-                    }
+                    add(DisplayMember(member.getLong("id"), member.getString("name"), member.getBoolean("admin")))
                 }
             }
         } catch (_: JSONException) {
