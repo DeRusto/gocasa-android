@@ -12,11 +12,13 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.R
 import io.github.derusto.gocasa.display.WallSettings
 import io.github.derusto.gocasa.display.camerawake.CameraWakeState
 import io.github.derusto.gocasa.display.camerawake.CameraWakeStatus
 import io.github.derusto.gocasa.display.camerawake.CameraWakeStatusBoard
+import io.github.derusto.gocasa.display.server.AdminPinApi
 import io.github.derusto.gocasa.display.update.UpdateSection
 import kotlin.math.roundToInt
 
@@ -31,17 +33,39 @@ class DisplaySettingsActivity : Activity() {
     private lateinit var overlayNote: TextView
     private val onCameraStatus: (CameraWakeStatus) -> Unit = ::showCameraStatus
     private val updates = UpdateSection(this)
+    private var gate: AdminPinGate? = null
+    private var unlocked = false
+    private var serverUrl: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = WallSettings(this)
         updates.restore(savedInstanceState)
+    }
+
+    private fun showPinGate() {
+        serverUrl = settings.savedServer?.url
+        gate = AdminPinGate(this, serverUrl?.let(::AdminPinApi), ::unlock, ::finish)
+        setContentView(gate!!.view)
+    }
+
+    private fun unlock() {
+        if (isFinishing || gate == null) return
+        if (settings.savedServer?.url != serverUrl) {
+            recreate()
+            return
+        }
+        gate?.close()
+        gate = null
+        unlocked = true
         val scroll = ScrollView(this).apply { addView(content()) }
         setContentView(scroll)
         // The Wall's update badge opens the update section.
-        if (savedInstanceState == null && intent.getStringExtra(EXTRA_SECTION) == SECTION_UPDATES) {
+        if (intent.getStringExtra(EXTRA_SECTION) == SECTION_UPDATES) {
             scroll.post { scroll.scrollTo(0, updates.heading.top) }
         }
+        if (settings.displayMode == DisplayMode.WALL) CameraWakeStatusBoard.addListener(onCameraStatus)
+        showSteps()
     }
 
     private fun content() = LinearLayout(this).apply {
@@ -49,11 +73,37 @@ class DisplaySettingsActivity : Activity() {
         val pad = dp(32)
         setPadding(pad, pad, pad, pad)
         text(size = 28f, top = 0, value = getString(R.string.settings_title))
+        modeSwitch()
         SetupStep.entries.forEach { step -> addView(stepRow(step)) }
-        sensitivity()
-        screenOff()
+        if (settings.displayMode == DisplayMode.WALL) {
+            sensitivity()
+            screenOff()
+        }
         updates.addTo(this)
         button(R.string.settings_close) { finish() }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = dp(16) }
+    }
+
+    private fun LinearLayout.modeSwitch() {
+        text(size = 22f, top = 16, value = getString(R.string.display_mode_title))
+        val current = settings.displayMode
+        val group = RadioGroup(context)
+        val wall = RadioButton(context).apply { setText(R.string.display_mode_wall) }.also(group::addView)
+        val member = RadioButton(context).apply { setText(R.string.display_mode_member) }.also(group::addView)
+        group.check(if (current == DisplayMode.WALL) wall.id else member.id)
+        addView(group)
+        text(size = 15f, value = getString(R.string.display_mode_member_note))
+        val apply = button(R.string.display_mode_apply) {
+            if (settings.savedServer?.url != serverUrl) {
+                recreate()
+            } else {
+                settings.displayMode = if (member.isChecked) DisplayMode.MEMBER else DisplayMode.WALL
+                finish()
+            }
+        }
+        apply.isEnabled = false
+        group.setOnCheckedChangeListener { _, checked ->
+            apply.isEnabled = checked != if (current == DisplayMode.WALL) wall.id else member.id
+        }
     }
 
     private fun stepRow(step: SetupStep) = LinearLayout(this).apply {
@@ -129,29 +179,42 @@ class DisplaySettingsActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        CameraWakeStatusBoard.addListener(onCameraStatus)
+        if (!unlocked) showPinGate()
+        if (::scoreMeter.isInitialized) CameraWakeStatusBoard.addListener(onCameraStatus)
+    }
+
+    override fun onPause() {
+        gate?.clearPin()
+        super.onPause()
     }
 
     override fun onStop() {
+        gate?.close()
+        gate = null
         CameraWakeStatusBoard.removeListener(onCameraStatus)
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
+        if (unlocked && settings.savedServer?.url != serverUrl) {
+            recreate() // A different GoCasa must authorize its own settings.
+            return
+        }
         showSteps() // A Fix may have changed something.
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         showSteps()
-        updates.onActivityResult(requestCode)
+        if (unlocked) updates.onActivityResult(requestCode)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) =
         showSteps()
 
     private fun showSteps() {
+        if (!unlocked) return
         val status = DeviceSetup.status(this)
         stepRows.forEach { (step, row) ->
             val (state, fix) = row
@@ -168,7 +231,7 @@ class DisplaySettingsActivity : Activity() {
             state.setTextColor(if (done) OK_COLOR else WARNING_COLOR)
             fix.shown(!done || step == SetupStep.SERVER)
         }
-        overlayNote.shown(settings.realOff && !status.deviceAdmin)
+        if (::overlayNote.isInitialized) overlayNote.shown(settings.realOff && !status.deviceAdmin)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

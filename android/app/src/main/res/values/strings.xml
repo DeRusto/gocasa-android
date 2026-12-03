@@ -54,6 +54,27 @@
     <string name="setup_skip">Skip</string>
     <string name="setup_back">Back</string>
     <!-- Display settings -->
+    <string name="admin_pin_prompt">Enter an Admin PIN to open Display settings.</string>
+    <string name="admin_pin_loading">Loading Admins…</string>
+    <string name="admin_pin_admin">Admin</string>
+    <string name="admin_pin_no_admins">GoCasa has no active Admins.</string>
+    <string name="admin_pin_unavailable">Couldn’t check with GoCasa. Try again when it’s reachable.</string>
+    <string name="admin_pin_checking">Checking PIN…</string>
+    <string name="admin_pin_wrong">That PIN didn’t match. Try again.</string>
+    <string name="admin_pin_blocked">This Admin’s PIN is blocked. Wait before trying again, or choose another Admin.</string>
+    <string name="admin_pin_delete">Delete last digit</string>
+    <string name="admin_pin_submit">Unlock settings</string>
+    <string name="admin_pin_retry">Try again</string>
+    <plurals name="admin_pin_digits">
+        <item quantity="one">%d digit entered</item>
+        <item quantity="other">%d digits entered</item>
+    </plurals>
+    <string name="display_mode_title">Display mode</string>
+    <string name="display_mode_wall">Wall display</string>
+    <string name="display_mode_member">Member display</string>
+    <string name="display_mode_member_note">Member pages will be available in a future build.</string>
+    <string name="display_mode_member_pending">Member pages will be available in a future build. Hold a corner for 5 seconds to open Display settings.</string>
+    <string name="display_mode_apply">Apply mode</string>
     <string name="settings_title">Display settings</string>
     <string name="settings_step_server">Server</string>
     <string name="settings_step_home">Home app</string>
