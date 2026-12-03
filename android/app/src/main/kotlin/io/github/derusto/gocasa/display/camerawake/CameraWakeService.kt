@@ -180,7 +180,8 @@ class CameraWakeService : Service() {
 
             override fun onOpened(opened: CameraDevice) {
                 openCompleted()
-                if (stopping || settings.displayMode != DisplayMode.WALL) {
+                // A stalled open can finish after its reader was replaced by a retry.
+                if (stopping || settings.displayMode != DisplayMode.WALL || frames !== reader) {
                     closeCamera(opened)
                 } else {
                     device = opened

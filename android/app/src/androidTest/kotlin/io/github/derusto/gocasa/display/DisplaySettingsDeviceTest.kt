@@ -8,6 +8,7 @@ import io.github.derusto.gocasa.display.camerawake.CameraWakeState
 import io.github.derusto.gocasa.display.camerawake.CameraWakeStatusBoard
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
+import io.github.derusto.gocasa.display.setup.dp
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -167,8 +168,7 @@ class DisplaySettingsDeviceTest {
             web.reload()
         }
         assertTrue(device.waitFor(member) { device.shownText(it, "Can't reach GoCasa, retrying") })
-        val checks = server.healthChecks
-        assertTrue(device.waitUntil(15_000) { server.healthChecks > checks })
+        assertTrue(device.waitUntil(15_000) { server.memberPageFailures >= 2 })
         assertTrue(device.waitFor(member) { device.shownText(it, "Can't reach GoCasa, retrying") })
         assertTrue(device.waitFor(member) { device.shownText(it, "Pick again") })
 
@@ -228,8 +228,20 @@ class DisplaySettingsDeviceTest {
     }
 
     private fun openWithCornerHold(): Activity {
-        device.shell("input swipe 8 8 8 8 5400")
-        return device.waitForResumed(DisplaySettingsActivity::class.java, 5_000)!!
+        val display = checkNotNull(device.resumed())
+        var x = 0
+        var y = 0
+        device.instrumentation.runOnMainSync {
+            val root = display.window.decorView
+            // Stay inside the app's corner while avoiding Android's edge gestures.
+            val inset = display.dp(40)
+            x = root.width - inset
+            y = root.height - inset
+        }
+        device.shell("input swipe $x $y $x $y 5600")
+        return checkNotNull(device.waitForResumed(DisplaySettingsActivity::class.java, 5_000)) {
+            "Display settings did not open after the corner hold"
+        }
     }
 
     private fun assertLocked(activity: Activity) {

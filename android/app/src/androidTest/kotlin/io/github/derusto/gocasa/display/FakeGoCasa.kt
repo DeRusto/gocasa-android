@@ -7,6 +7,7 @@ import java.io.Closeable
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.json.JSONObject
 
@@ -27,10 +28,11 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String? 
     /** Script the page runs on load, such as a Bridge `state`. */
     @Volatile var pageScript = ""
     @Volatile var memberPageDown = false
+    private val failedMemberRequests = AtomicInteger()
+    val memberPageFailures get() = failedMemberRequests.get()
     @Volatile var miaAvailable = true
     @Volatile var pinResult = "yes"
     @Volatile var pinChecks = 0
-    @Volatile var healthChecks = 0
 
     private val registration = object : NsdManager.RegistrationListener {
         val registered = CountDownLatch(1)
@@ -97,7 +99,6 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String? 
                         }
                         JSONObject().put("result", result).toString()
                     } else if (requestLine.startsWith("GET /healthz ")) {
-                        healthChecks++
                         "ok\n"
                     } else if (unavailable) {
                         "<h1>This Member page isn't available. Ask an Admin to choose another Member.</h1>"
@@ -116,6 +117,7 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String? 
                         ("HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\n" +
                             "Connection: close\r\n\r\n").toByteArray() + bytes,
                     )
+                    if (memberId != null && noResponse) failedMemberRequests.incrementAndGet()
                 }
             }
         }
