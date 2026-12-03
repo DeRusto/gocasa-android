@@ -26,6 +26,7 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
 
     /** Script the page runs on load, such as a Bridge `state`. */
     @Volatile var pageScript = ""
+    @Volatile var memberPageDown = false
     @Volatile var miaAvailable = true
     @Volatile var pinResult = "yes"
     @Volatile var pinChecks = 0
@@ -71,12 +72,13 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
                     val isPin = requestLine.startsWith("POST /api/v1/pin ")
                     val memberId = Regex("""GET /members/(\d+) """).find(requestLine)?.groupValues?.get(1)
                     val unavailable = memberId == "3" && !miaAvailable
+                    val noResponse = down || memberId != null && memberPageDown
                     val status = when {
-                        down -> "502 Bad Gateway"
+                        noResponse -> "502 Bad Gateway"
                         unavailable -> "404 Not Found"
                         else -> "200 OK"
                     }
-                    val body = if (down) {
+                    val body = if (noResponse) {
                         "proxy error"
                     } else if (isMembers) {
                         val mia = """{"id":3,"name":"Mia","color":"#f4a261","avatarUrl":null,"admin":false},"""

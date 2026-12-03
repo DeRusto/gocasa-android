@@ -35,10 +35,11 @@ internal class MemberDisplay(
     val memberId = settings.memberId
     var server = settings.savedServer
         private set
+    private val webClient = MemberWebViewClient()
     private var webView: WebView? = null
     private var committed = false
     private var retained = false
-    private var pageFailed = false
+    private var reloadNeeded = false
     private var active = false
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -97,7 +98,7 @@ internal class MemberDisplay(
     private fun serverReached(reached: SavedServer) {
         val moved = reached.url != server?.url
         server = reached
-        val id = memberId ?: return
+        val id = memberId ?: return recovery.memberReached()
         if (moved) {
             keepLastPage()
             removeWebView()
@@ -111,17 +112,18 @@ internal class MemberDisplay(
                 if (!active || server != reached) return@post
                 when {
                     members != null && members.none { it.id == id } -> showUnavailable()
-                    pageFailed || webView == null && (members != null || unavailable.visibility != View.VISIBLE) ->
+                    reloadNeeded || webView == null && (members != null || unavailable.visibility != View.VISIBLE) ->
                         loadPage(reached, id)
+                    committed || unavailable.visibility == View.VISIBLE -> recovery.memberReached()
                 }
             }
         }
     }
 
     private fun loadPage(reached: SavedServer, id: Long) {
-        pageFailed = false
+        reloadNeeded = false
         val web = webView ?: WebView(activity).apply {
-            webViewClient = MemberWebViewClient()
+            webViewClient = webClient
             setBackgroundColor(Color.BLACK)
             visibility = View.INVISIBLE
             settings.javaScriptEnabled = true
@@ -133,15 +135,16 @@ internal class MemberDisplay(
             webView = this
         }
         // GoCasa supplies the page, and recognizes the APK by the Bridge.
-        web.loadUrl(reached.url + "members/" + id)
+        webClient.load(web, reached.url + "members/" + id)
     }
 
     private fun showUnavailable() {
-        pageFailed = false
+        reloadNeeded = false
         unavailable.shown(true)
         loading.shown(false)
         clearSnapshot()
         removeWebView()
+        recovery.memberReached()
     }
 
     private fun removeWebView() {
@@ -174,17 +177,24 @@ internal class MemberDisplay(
     private inner class MemberWebViewClient : WebViewClient() {
         private var failed = false
 
-        override fun onPageStarted(page: WebView, url: String?, favicon: Bitmap?) {
-            keepLastPage()
+        fun load(page: WebView, url: String) {
+            // WebView can report a main-frame HTTP error before onPageStarted.
             failed = false
+            page.loadUrl(url)
+        }
+
+        override fun onPageStarted(page: WebView, url: String?, favicon: Bitmap?) {
+            if (page !== webView) return
+            keepLastPage()
+            committed = false
         }
 
         override fun onReceivedError(page: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (request.isForMainFrame) failPage(page)
+            if (page === webView && request.isForMainFrame) failPage(page)
         }
 
         override fun onReceivedHttpError(page: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            if (!request.isForMainFrame) return
+            if (page !== webView || !request.isForMainFrame) return
             val memberUrl = server?.url + "members/" + memberId
             if (response.statusCode == 404 && request.url.toString() == memberUrl) {
                 // Wait until this callback returns before destroying the WebView.
@@ -199,19 +209,19 @@ internal class MemberDisplay(
             failed = true
             committed = false
             page.visibility = View.INVISIBLE
-            if (!pageFailed) recovery.checkNow()
-            pageFailed = true
+            reloadNeeded = true
+            recovery.memberLoadFailed()
         }
 
         override fun onPageCommitVisible(page: WebView, url: String?) {
             if (failed || page !== webView) return
             committed = true
-            pageFailed = false
+            reloadNeeded = false
             page.shown(true)
             loading.shown(false)
             clearSnapshot()
             unavailable.shown(false)
-            recovery.loaded()
+            recovery.memberReached()
         }
     }
 }

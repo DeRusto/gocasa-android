@@ -36,7 +36,6 @@ internal class ServerRecovery(
         isHealthy = { url -> HealthCheck.check(url) == HealthCheck.Result.OK },
     )
     private val retry = Runnable(::attempt)
-    private val probe = Runnable(::attempt)
     private var checking = false
     private var attempting = false
     private lateinit var retrying: TextView
@@ -106,23 +105,24 @@ internal class ServerRecovery(
 
     fun checkNow() {
         if (!checking || attempting) return
-        main.removeCallbacks(probe)
         main.removeCallbacks(retry)
         attempt()
     }
 
     fun stopChecking() {
         checking = false
-        main.removeCallbacks(probe)
         main.removeCallbacks(retry)
     }
 
-    fun loaded() {
-        episode.loaded()
-        if (showingCantReach && hasMemberPage?.invoke() == true) {
-            cantReachScreen.visibility = View.GONE
-            memberBanner?.visibility = View.VISIBLE
-        }
+    fun loaded() = episode.loaded()
+
+    fun memberLoadFailed() {
+        if (checking) showCantReach()
+    }
+
+    fun memberReached() {
+        cantReachScreen.visibility = View.GONE
+        memberBanner?.visibility = View.GONE
     }
 
     fun stop() {
@@ -139,20 +139,16 @@ internal class ServerRecovery(
                 attempting = false
                 if (activity.isDestroyed || hasMemberPage != null && !checking) return@post
                 if (settings.savedServer != saved) return@post
-                when {
-                    reached != null -> reach(saved, reached)
-                    else -> showCantReach()
+                if (reached == null) {
+                    showCantReach()
+                } else {
+                    if (reached != saved) settings.relocateServer(reached)
+                    if (hasMemberPage == null) cantReachScreen.visibility = View.GONE
+                    onReached(reached)
+                    if (checking) scheduleRetry()
                 }
-                if (checking && !showingCantReach) main.postDelayed(probe, RETRY_MS)
             }
         }
-    }
-
-    private fun reach(saved: SavedServer, reached: SavedServer) {
-        if (reached != saved) settings.relocateServer(reached)
-        cantReachScreen.visibility = View.GONE
-        memberBanner?.visibility = View.GONE
-        onReached(reached)
     }
 
     private fun showCantReach() {
@@ -161,6 +157,10 @@ internal class ServerRecovery(
         val keepPage = hasMemberPage?.invoke() == true
         cantReachScreen.visibility = if (keepPage) View.GONE else View.VISIBLE
         memberBanner?.visibility = if (keepPage) View.VISIBLE else View.GONE
+        scheduleRetry()
+    }
+
+    private fun scheduleRetry() {
         main.removeCallbacks(retry)
         main.postDelayed(retry, RETRY_MS)
     }

@@ -62,6 +62,7 @@ class WallActivity : Activity() {
     private lateinit var updateBadge: UpdateBadge
     private lateinit var member: MemberDisplay
     private lateinit var memberIdleDim: MemberIdleDim
+    private val resumeMember = { member.resume() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,7 +148,7 @@ class WallActivity : Activity() {
             recreate()
         } else {
             memberIdleDim.touch()
-            member.resume()
+            CameraWakeService.whenReleased(resumeMember)
         }
     }
 
@@ -208,6 +209,7 @@ class WallActivity : Activity() {
 
     override fun onPause() {
         if (mode == DisplayMode.MEMBER) {
+            CameraWakeService.forgetReleaseListener(resumeMember)
             member.pause()
             memberIdleDim.pause()
         }
@@ -222,7 +224,7 @@ class WallActivity : Activity() {
     // Sent once the screen is on and the page has said its state (a Wall the wake had to create
     // waits for its page to load).
     private fun sendPendingWake() {
-        if (!wakePending || cameraWake == null) return
+        if (settings.displayMode != DisplayMode.WALL || !wakePending || cameraWake == null) return
         if (!getSystemService(PowerManager::class.java).isInteractive) return
         wakePending = false
         if (cameraWake == true) page?.sendWake()

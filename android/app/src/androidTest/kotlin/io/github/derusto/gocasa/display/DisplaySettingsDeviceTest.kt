@@ -87,7 +87,7 @@ class DisplaySettingsDeviceTest {
         assertEquals(DisplayMode.WALL, settings.displayMode)
         val wall = device.launch(WallActivity::class.java)
         assertTrue(device.waitFor(wall) { device.find(it) { view -> view is WebView } != null })
-        assertTrue(device.waitUntil(10_000) { CameraWakeStatusBoard.status.state != CameraWakeState.OFF })
+        assertTrue(device.waitUntil(10_000) { CameraWakeStatusBoard.status.state == CameraWakeState.RUNNING })
 
         val wallSettings = openWithCornerHold()
         assertLocked(wallSettings)
@@ -136,10 +136,9 @@ class DisplaySettingsDeviceTest {
 
     @Test
     fun memberDetectsAnOutageWhileOpenAndCanPickAServerWithoutAPin() {
-        settings.displayMode = DisplayMode.MEMBER
         settings.savedServer = SavedServer(null, "http://127.0.0.1:${server.port}/")
-        startWithMia()
-        val member = device.resumed()!!
+        settings.showMember(3)
+        val member = device.launch(WallActivity::class.java)
         assertMemberPage(member, 3)
 
         server.down = true
@@ -160,9 +159,24 @@ class DisplaySettingsDeviceTest {
     }
 
     @Test
+    fun recoveryStaysAvailableWhenThePageFailsButHealthStillAnswers() {
+        settings.showMember(3)
+        server.memberPageDown = true
+        val member = device.launch(WallActivity::class.java)
+        assertTrue(device.waitFor(member) { device.shownText(it, "Pick again") })
+        val checks = server.healthChecks
+        assertTrue(device.waitUntil(15_000) { server.healthChecks > checks })
+        assertTrue(device.waitFor(member) { device.shownText(it, "Pick again") })
+
+        server.memberPageDown = false
+        assertMemberPage(member, 3)
+        assertFalse(device.waitFor(member, 0) { device.shownText(it, "Pick again") })
+    }
+
+    @Test
     fun inactiveMemberCanBeReplacedOnlyAfterAnAdminPin() {
-        startWithMia()
-        val member = device.resumed()!!
+        settings.showMember(3)
+        val member = device.launch(WallActivity::class.java)
         assertMemberPage(member, 3)
         server.miaAvailable = false
         assertTrue(device.waitFor(member) {
@@ -178,16 +192,6 @@ class DisplaySettingsDeviceTest {
         assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallActivity && it !== member } == true })
         assertMemberPage(device.resumed()!!, 1)
         assertEquals(1, server.pinChecks)
-    }
-
-    private fun startWithMia() {
-        val wall = device.launch(WallActivity::class.java)
-        val screen = device.launch(DisplaySettingsActivity::class.java)
-        device.enterAdminPin(screen)
-        device.clickButton(screen, "Member display")
-        device.clickButton(screen, "Apply mode")
-        chooseMember(screen, "Mia")
-        assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallActivity && it !== wall } == true })
     }
 
     private fun chooseMember(activity: Activity, name: String, missing: String? = null) {
