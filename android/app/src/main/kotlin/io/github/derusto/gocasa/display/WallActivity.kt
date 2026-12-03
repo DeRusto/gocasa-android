@@ -159,7 +159,7 @@ class WallActivity : Activity() {
         } else if (server != shownServer) {
             recreate() // The recovery picker saved a different server.
         } else {
-            recovery.checkConnection()
+            recovery.startChecking()
         }
     }
 
@@ -215,6 +215,11 @@ class WallActivity : Activity() {
         super.onStart()
         visible = true
         updateCameraWake()
+    }
+
+    override fun onPause() {
+        if (mode == DisplayMode.MEMBER) recovery.stopChecking()
+        super.onPause()
     }
 
     override fun onStop() {

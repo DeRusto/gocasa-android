@@ -31,6 +31,7 @@ class UpdateDeviceTest {
 
     @Before
     fun setUp() {
+        settings.displayMode = DisplayMode.WALL
         device.holdHomeRole()
         settings.setupFinished = true
         // Let the launch check (against GitHub) finish first, so it can't overwrite what a test stores.

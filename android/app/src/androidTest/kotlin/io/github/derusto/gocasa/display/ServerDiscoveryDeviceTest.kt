@@ -21,6 +21,7 @@ class ServerDiscoveryDeviceTest {
 
     @Before
     fun forgetServer() {
+        settings.displayMode = DisplayMode.WALL
         settings.savedServer = null
         // These tests are about the Wall after setup, so setup mustn't open over it.
         settings.setupFinished = true

@@ -28,6 +28,7 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
     @Volatile var pageScript = ""
     @Volatile var pinResult = "yes"
     @Volatile var pinChecks = 0
+    @Volatile var healthChecks = 0
 
     private val registration = object : NsdManager.RegistrationListener {
         val registered = CountDownLatch(1)
@@ -85,6 +86,7 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
                         }
                         JSONObject().put("result", result).toString()
                     } else if (requestLine.startsWith("GET /healthz ")) {
+                        healthChecks++
                         "ok\n"
                     } else {
                         "<!doctype html><title>$name</title><body style=\"background:#fff;font:32px sans-serif\"><h1>$name on port $port</h1><script>$pageScript</script>"

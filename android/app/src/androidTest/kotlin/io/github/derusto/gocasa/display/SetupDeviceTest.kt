@@ -39,6 +39,7 @@ class SetupDeviceTest {
 
     @Before
     fun freshInstall() {
+        settings.displayMode = DisplayMode.WALL
         settings.savedServer = null
         settings.setupFinished = false
         settings.cameraPromptShown = false

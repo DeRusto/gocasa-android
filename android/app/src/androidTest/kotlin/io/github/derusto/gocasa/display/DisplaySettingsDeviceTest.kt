@@ -126,13 +126,17 @@ class DisplaySettingsDeviceTest {
     }
 
     @Test
-    fun memberWithAnUnreachableServerCanOpenServerRecoveryWithoutAPin() {
+    fun memberDetectsAnOutageWhileOpenAndCanPickAServerWithoutAPin() {
         settings.displayMode = DisplayMode.MEMBER
         settings.savedServer = SavedServer(null, "http://127.0.0.1:${server.port}/")
-        server.down = true
-
         val member = device.launch(WallActivity::class.java)
-        assertTrue(device.waitFor(member) { device.shownText(it, "Pick again") })
+        assertTrue(device.waitUntil(5_000) { server.healthChecks == 1 })
+        assertTrue(device.waitFor(member) { device.shownText(it, "Member display") })
+
+        server.down = true
+        assertTrue("recovery appears without leaving the Member display",
+            device.waitFor(member) { device.shownText(it, "Pick again") })
+        device.screenshot("member-server-recovery")
         device.clickButton(member, "Pick again")
         assertTrue(device.waitForResumed(ServerPickerActivity::class.java, 5_000) != null)
         assertEquals(0, server.pinChecks)
