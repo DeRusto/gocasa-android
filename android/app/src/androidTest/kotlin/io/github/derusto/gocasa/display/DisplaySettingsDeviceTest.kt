@@ -1,14 +1,25 @@
 package io.github.derusto.gocasa.display
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.Context
+import android.os.Bundle
+import android.text.format.DateFormat
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Spinner
+import android.widget.Switch
+import android.widget.TextView
 import io.github.derusto.gocasa.display.camerawake.CameraWakeState
 import io.github.derusto.gocasa.display.camerawake.CameraWakeStatusBoard
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
 import io.github.derusto.gocasa.display.setup.dp
+import java.time.LocalTime
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,6 +51,7 @@ class DisplaySettingsDeviceTest {
 
     @Test
     fun wrongBlockedAndUnavailableChecksLeaveSettingsLockedAndReentryNeedsAFreshCheck() {
+        settings.showMember(3)
         val screen = device.launch(DisplaySettingsActivity::class.java)
         assertLocked(screen)
         assertTrue(device.waitFor(screen) { device.shownText(it, "Sam") })
@@ -69,12 +81,70 @@ class DisplaySettingsDeviceTest {
         server.down = false
         server.pinResult = "yes"
         device.enterAdminPin(screen)
-        assertTrue(device.waitFor(screen) { device.shownText(it, "Display mode") })
+        assertTrue(device.waitFor(screen) { device.shownText(it, "Bedtime and Wake time") })
         assertEquals(3, server.pinChecks)
         device.instrumentation.runOnMainSync { screen.recreate() }
         assertTrue(device.waitUntil(5_000) { device.resumed()?.let { it is DisplaySettingsActivity && it !== screen } == true })
         assertLocked(device.resumed()!!)
         assertEquals(3, server.pinChecks)
+    }
+
+    @Test
+    fun memberCornerHoldOpensThePinGateAndSettingsPersistAfterReentry() {
+        val automation = device.instrumentation.uiAutomation
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        }
+        settings.showMember(3)
+        val display = device.launch(WallActivity::class.java)
+        assertMemberPage(display, 3)
+
+        holdCorner(display, topLeft = true, millis = 2100)
+        assertTrue(device.resumed() === display)
+        holdCorner(display, topLeft = false, millis = 5400)
+        assertTrue(device.resumed() === display)
+        val screen = openWithCornerHold(member = true)
+        assertLocked(screen)
+        device.enterAdminPin(screen)
+        assertTrue(device.waitFor(screen) { device.shownText(it, "Bedtime and Wake time") })
+        assertFalse(device.waitFor(screen, 0) { device.shownText(it, "Wake sensitivity") })
+
+        changeTime(screen, "Weekdays, Bedtime", 20, 15)
+        changeTime(screen, "Weekdays, Wake time", 6, 45)
+        changeTime(screen, "Weekends, Bedtime", 21, 30)
+        changeTime(screen, "Weekends, Wake time", 8, 10)
+        toggle(screen, "Weekdays, Alarm")
+        toggle(screen, "Night light")
+        device.instrumentation.runOnMainSync {
+            val spinner = device.find(screen.window.decorView) { it is Spinner } as Spinner
+            spinner.setSelection(SleepSound.RAIN.ordinal)
+            val volume = device.find(screen.window.decorView) { it is SeekBar } as SeekBar
+            val arguments = Bundle().apply {
+                putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 73f)
+            }
+            assertTrue(volume.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, arguments))
+        }
+        val expected = MemberSettings(
+            weekday = MemberSchedule(LocalTime.of(20, 15), LocalTime.of(6, 45), alarm = true),
+            weekend = MemberSchedule(LocalTime.of(21, 30), LocalTime.of(8, 10), alarm = false),
+            nightLight = false,
+            sleepSound = SleepSound.RAIN,
+            sleepVolume = 73,
+        )
+        assertTrue(device.waitUntil(5_000) { WallSettings(context).memberSettings == expected })
+        device.clickButton(screen, "Back to display")
+        assertTrue(device.waitUntil(5_000) { device.resumed() === display })
+
+        val reopened = openWithCornerHold(member = true)
+        assertLocked(reopened)
+        device.enterAdminPin(reopened)
+        assertTrue(device.waitFor(reopened) { device.shownText(it, "Sleep sound volume · 73%") })
+        scrollTo(reopened, "Bedtime and Wake time")
+        device.screenshot("member-schedule")
+        scrollTo(reopened, "Night light")
+        device.screenshot("member-sleep-options")
+        assertEquals(expected, WallSettings(context).memberSettings)
+        assertEquals(2, server.pinChecks)
     }
 
     @Test
@@ -94,6 +164,7 @@ class DisplaySettingsDeviceTest {
         assertLocked(wallSettings)
         device.enterAdminPin(wallSettings)
         assertTrue(device.waitFor(wallSettings) { device.shownText(it, "Display mode") })
+        assertFalse(device.waitFor(wallSettings, 0) { device.shownText(it, "Bedtime and Wake time") })
         device.screenshot("display-mode-wall")
         device.clickButton(wallSettings, "Member display")
         device.clickButton(wallSettings, "Apply mode")
@@ -115,7 +186,7 @@ class DisplaySettingsDeviceTest {
         device.finishAll()
         val relaunched = device.launch(WallActivity::class.java)
         assertMemberPage(relaunched, 3)
-        val memberSettings = openWithCornerHold()
+        val memberSettings = openWithCornerHold(member = true)
         assertLocked(memberSettings)
         device.enterAdminPin(memberSettings)
         assertTrue(device.waitFor(memberSettings) { device.shownText(it, "Display mode") })
@@ -227,25 +298,79 @@ class DisplaySettingsDeviceTest {
         return result.poll(5, java.util.concurrent.TimeUnit.SECONDS) == "\"object\""
     }
 
-    private fun openWithCornerHold(): Activity {
+    private fun openWithCornerHold(member: Boolean = false): Activity {
         val display = checkNotNull(device.resumed())
+        holdCorner(display, topLeft = member, millis = if (member) 3600 else 5600)
+        return checkNotNull(device.waitForResumed(DisplaySettingsActivity::class.java, 5_000)) {
+            "Display settings did not open after the corner hold"
+        }
+    }
+
+    private fun holdCorner(display: Activity, topLeft: Boolean, millis: Int) {
+        assertTrue(device.waitFor(display) { it.hasWindowFocus() })
+        device.instrumentation.waitForIdleSync()
         var x = 0
         var y = 0
         device.instrumentation.runOnMainSync {
             val root = display.window.decorView
             // Stay inside the app's corner while avoiding Android's edge gestures.
             val inset = display.dp(40)
-            x = root.width - inset
-            y = root.height - inset
+            x = if (topLeft) inset else root.width - inset
+            y = if (topLeft) inset else root.height - inset
         }
-        device.shell("input swipe $x $y $x $y 5600")
-        return checkNotNull(device.waitForResumed(DisplaySettingsActivity::class.java, 5_000)) {
-            "Display settings did not open after the corner hold"
+        device.shell("input swipe $x $y $x $y $millis")
+    }
+
+    private fun toggle(screen: Activity, label: String) {
+        device.instrumentation.runOnMainSync {
+            val control = device.find(screen.window.decorView) {
+                it is Switch && (it.text.toString() == label || it.contentDescription?.toString() == label)
+            } as Switch
+            control.performClick()
+        }
+    }
+
+    private fun changeTime(screen: Activity, label: String, hour: Int, minute: Int) {
+        device.instrumentation.runOnMainSync {
+            val control = checkNotNull(device.find(screen.window.decorView) {
+                it.contentDescription?.toString()?.startsWith("$label · ") == true
+            })
+            control.performClick()
+        }
+        assertTrue(pickerNode("android:id/toggle_mode").performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        // These edits stay in the same AM/PM period as the initial settings.
+        val inputHour = if (DateFormat.is24HourFormat(screen)) hour else ((hour + 11) % 12) + 1
+        setPickerText("android:id/input_hour", inputHour.toString())
+        setPickerText("android:id/input_minute", minute.toString().padStart(2, '0'))
+        assertTrue(pickerNode("android:id/button1").performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    }
+
+    private fun setPickerText(id: String, value: String) {
+        val arguments = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }
+        assertTrue(pickerNode(id).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments))
+    }
+
+    private fun pickerNode(id: String): AccessibilityNodeInfo {
+        val automation = device.instrumentation.uiAutomation
+        var node: AccessibilityNodeInfo? = null
+        assertTrue("Picker control $id is available", device.waitUntil(5_000) {
+            node = automation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId(id)?.firstOrNull()
+            node != null
+        })
+        return checkNotNull(node)
+    }
+
+    private fun scrollTo(screen: Activity, label: String) {
+        device.instrumentation.runOnMainSync {
+            val scroll = device.find(screen.window.decorView) { it is ScrollView } as ScrollView
+            val labelView = checkNotNull(device.find(scroll) { it is TextView && it.text.toString() == label })
+            scroll.scrollTo(0, (labelView.top - screen.dp(12)).coerceAtLeast(0))
         }
     }
 
     private fun assertLocked(activity: Activity) {
         assertTrue(device.waitFor(activity) { device.shownText(it, "Enter an Admin PIN to open Display settings.") })
         assertFalse(device.waitFor(activity, 0) { device.shownText(it, "Display mode") })
+        assertFalse(device.waitFor(activity, 0) { device.shownText(it, "Bedtime and Wake time") })
     }
 }
