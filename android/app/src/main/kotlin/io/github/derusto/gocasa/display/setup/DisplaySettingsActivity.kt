@@ -45,8 +45,9 @@ class DisplaySettingsActivity : Activity() {
 
     private fun showPinGate() {
         serverUrl = settings.savedServer?.url
-        gate = AdminPinGate(this, serverUrl?.let(::AdminPinApi), ::unlock, ::finish)
-        setContentView(gate!!.view)
+        val pinGate = AdminPinGate(this, serverUrl?.let(::AdminPinApi), ::unlock, ::finish)
+        gate = pinGate
+        setContentView(pinGate.view)
     }
 
     private fun unlock() {
@@ -80,7 +81,7 @@ class DisplaySettingsActivity : Activity() {
             screenOff()
         }
         updates.addTo(this)
-        button(R.string.settings_close) { finish() }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = dp(16) }
+        button(R.string.settings_back_to_display) { finish() }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = dp(16) }
     }
 
     private fun LinearLayout.modeSwitch() {
@@ -89,7 +90,8 @@ class DisplaySettingsActivity : Activity() {
         val group = RadioGroup(context)
         val wall = RadioButton(context).apply { setText(R.string.display_mode_wall) }.also(group::addView)
         val member = RadioButton(context).apply { setText(R.string.display_mode_member) }.also(group::addView)
-        group.check(if (current == DisplayMode.WALL) wall.id else member.id)
+        val selectedId = if (current == DisplayMode.WALL) wall.id else member.id
+        group.check(selectedId)
         addView(group)
         text(size = 15f, value = getString(R.string.display_mode_member_note))
         val apply = button(R.string.display_mode_apply) {
@@ -102,7 +104,7 @@ class DisplaySettingsActivity : Activity() {
         }
         apply.isEnabled = false
         group.setOnCheckedChangeListener { _, checked ->
-            apply.isEnabled = checked != if (current == DisplayMode.WALL) wall.id else member.id
+            apply.isEnabled = checked != selectedId
         }
     }
 
@@ -207,7 +209,7 @@ class DisplaySettingsActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         showSteps()
-        if (unlocked) updates.onActivityResult(requestCode)
+        updates.onActivityResult(requestCode)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) =

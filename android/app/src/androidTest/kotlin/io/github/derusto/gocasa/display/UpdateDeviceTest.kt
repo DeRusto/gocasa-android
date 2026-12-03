@@ -121,7 +121,7 @@ class UpdateDeviceTest {
     }
 
     @Test
-    fun theFirstUpdateAsksToInstallUnknownAppsAndRefusingSaysWhatUpdatingNeeds() {
+    fun installPermissionResultWaitsForUnlockAfterSettingsIsRecreated() {
         assumeFalse("run with: adb shell appops set ${context.packageName} REQUEST_INSTALL_PACKAGES default", installAllowed())
         settings.latestRelease = LatestRelease("99.0.0", "http://127.0.0.1:1/gocasa-display-99.0.0.apk")
         val displaySettings = device.launch(DisplaySettingsActivity::class.java)
@@ -129,8 +129,14 @@ class UpdateDeviceTest {
         click(displaySettings, "Update")
         assertTrue("Install unknown apps opens", device.waitUntil(10_000) { onTop("com.android.settings") })
         device.screenshot("install-unknown-apps")
+        device.instrumentation.runOnMainSync { displaySettings.recreate() }
         device.shell("input keyevent KEYCODE_BACK")
-        assertTrue(device.waitFor(displaySettings, 10_000) { root ->
+        assertTrue(device.waitUntil(10_000) {
+            device.resumed()?.let { it is DisplaySettingsActivity && it !== displaySettings } == true
+        })
+        val recreatedSettings = device.resumed()!!
+        device.enterAdminPin(recreatedSettings)
+        assertTrue(device.waitFor(recreatedSettings, 10_000) { root ->
             device.shownText(root, "To update, allow GoCasa Display to \"Install unknown apps\", then tap Update again.")
         })
     }

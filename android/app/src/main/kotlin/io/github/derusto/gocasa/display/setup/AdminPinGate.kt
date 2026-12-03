@@ -77,7 +77,7 @@ internal class AdminPinGate(
             }
         }
         submit = form.button(R.string.admin_pin_submit) { verify() }
-        content.button(R.string.settings_close, onClose)
+        content.button(R.string.settings_back_to_display, onClose)
         loadAdmins()
         renderInput()
     }

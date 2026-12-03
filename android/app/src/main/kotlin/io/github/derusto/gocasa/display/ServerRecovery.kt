@@ -74,6 +74,11 @@ internal class ServerRecovery(
         }
     }
 
+    /** The native Member display has no WebView to report a load failure. */
+    fun checkConnection() {
+        if (!attempting && !showingCantReach) attempt()
+    }
+
     fun loaded() = episode.loaded()
 
     fun stop() {

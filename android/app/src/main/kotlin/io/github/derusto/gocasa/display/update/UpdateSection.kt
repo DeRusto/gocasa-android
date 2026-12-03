@@ -29,6 +29,7 @@ internal class UpdateSection(private val activity: Activity) {
     // Update was tapped and sent the user to allow "Install unknown apps". Android kills the app
     // when that grant changes, so it is kept in the saved state for the recreated activity.
     private var waitingForInstallGrant = false
+    private var installGrantReturned = false
     private val onCheck = { if (!busy) refresh() }
 
     /** The section's first view, to scroll to. */
@@ -44,6 +45,7 @@ internal class UpdateSection(private val activity: Activity) {
         update = buttons.button(R.string.update_install, ::update)
         UpdateChecks.addListener(onCheck)
         refresh()
+        finishInstallGrant()
     }
 
     private fun refresh(message: Int? = null) {
@@ -103,15 +105,27 @@ internal class UpdateSection(private val activity: Activity) {
     /** Forwarded from the activity: carries on with Update once "Install unknown apps" is allowed. */
     fun onActivityResult(requestCode: Int) {
         if (requestCode != REQUEST_INSTALL_APPS || !waitingForInstallGrant) return
+        installGrantReturned = true
+        // The result can arrive before the Admin unlocks a recreated Display settings screen.
+        if (::status.isInitialized) finishInstallGrant()
+    }
+
+    private fun finishInstallGrant() {
+        if (!installGrantReturned) return
+        installGrantReturned = false
         waitingForInstallGrant = false
         if (activity.packageManager.canRequestPackageInstalls()) update() else refresh(R.string.update_install_apps_needed)
     }
 
     fun restore(state: Bundle?) {
         waitingForInstallGrant = state?.getBoolean(STATE_WAITING_FOR_GRANT) == true
+        installGrantReturned = state?.getBoolean(STATE_INSTALL_GRANT_RETURNED) == true
     }
 
-    fun save(state: Bundle) = state.putBoolean(STATE_WAITING_FOR_GRANT, waitingForInstallGrant)
+    fun save(state: Bundle) {
+        state.putBoolean(STATE_WAITING_FOR_GRANT, waitingForInstallGrant)
+        state.putBoolean(STATE_INSTALL_GRANT_RETURNED, installGrantReturned)
+    }
 
     fun stop() {
         UpdateChecks.removeListener(onCheck)
@@ -121,5 +135,6 @@ internal class UpdateSection(private val activity: Activity) {
     private companion object {
         const val REQUEST_INSTALL_APPS = 31
         const val STATE_WAITING_FOR_GRANT = "updateWaitingForInstallGrant"
+        const val STATE_INSTALL_GRANT_RETURNED = "updateInstallGrantReturned"
     }
 }

@@ -72,19 +72,28 @@ class WallActivity : Activity() {
 
         settings = WallSettings(this)
         mode = settings.displayMode
-        if (mode == DisplayMode.MEMBER) {
-            CameraWakeService.stop(this)
-            showDisplay(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                val pad = dp(24)
-                setPadding(pad, pad, pad, pad)
-                text(size = 28f, top = 0, value = getString(R.string.display_mode_member))
-                text(value = getString(R.string.display_mode_member_pending))
-            })
-        } else {
-            showWall(savedInstanceState)
+        UpdateChecks.startDaily(this)
+        if (mode == DisplayMode.MEMBER) showMember() else showWall(savedInstanceState)
+    }
+
+    private fun showMember() {
+        shownServer = settings.savedServer
+        recovery = ServerRecovery(this, settings, { reached ->
+            shownServer = reached
+            recovery.loaded()
+        }, ::pickServer)
+        val placeholder = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            val pad = dp(24)
+            setPadding(pad, pad, pad, pad)
+            text(size = 28f, top = 0, value = getString(R.string.display_mode_member))
+            text(value = getString(R.string.display_mode_member_pending))
         }
+        showDisplay(FrameLayout(this).apply {
+            addView(placeholder, FrameLayout.LayoutParams(-1, -1))
+            addView(recovery.cantReachScreen, FrameLayout.LayoutParams(-1, -1))
+        })
     }
 
     private fun showWall(savedInstanceState: Bundle?) {
@@ -108,7 +117,6 @@ class WallActivity : Activity() {
             addView(blackOverlay, FrameLayout.LayoutParams(-1, -1))
         })
 
-        UpdateChecks.startDaily(this)
         registerReceiver(screenOn, IntentFilter(Intent.ACTION_SCREEN_ON))
         CameraWakeService.wallListener = onCameraWake
         // A Wall the wake had to create. Not again after a rotation.
@@ -138,15 +146,20 @@ class WallActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (mode != settings.displayMode) {
+            if (settings.displayMode == DisplayMode.MEMBER) CameraWakeService.stop(this)
             recreate()
             return
         }
         // First-run setup until it has finished, then a lost server or Home app reopens that step.
         screenOnLaunch(settings.setupFinished, DeviceSetup.status(this))?.let { return SetupActivity.open(this, it) }
+        val server = settings.savedServer ?: return
         if (mode == DisplayMode.WALL) {
             updateBadge.refresh() // Display settings may have checked.
-            val server = settings.savedServer ?: return
             if (server != shownServer) load(server)
+        } else if (server != shownServer) {
+            recreate() // The recovery picker saved a different server.
+        } else {
+            recovery.checkConnection()
         }
     }
 
@@ -297,11 +310,11 @@ class WallActivity : Activity() {
 
     override fun onDestroy() {
         corner.stop()
+        recovery.stop()
         if (mode == DisplayMode.WALL) {
             unregisterReceiver(screenOn)
             updateBadge.stop()
             if (CameraWakeService.wallListener === onCameraWake) CameraWakeService.wallListener = null
-            recovery.stop()
             (webView.parent as FrameLayout).removeView(webView)
             webView.destroy()
         }

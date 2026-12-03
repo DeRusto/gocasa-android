@@ -72,8 +72,9 @@
     <string name="display_mode_title">Display mode</string>
     <string name="display_mode_wall">Wall display</string>
     <string name="display_mode_member">Member display</string>
-    <string name="display_mode_member_note">Member pages will be available in a future build.</string>
+    <string name="display_mode_member_note">Choosing Member display pauses the Wall display. Member pages will be available in a future build.</string>
     <string name="display_mode_member_pending">Member pages will be available in a future build. Hold a corner for 5 seconds to open Display settings.</string>
+    <string name="settings_back_to_display">Back to display</string>
     <string name="display_mode_apply">Apply mode</string>
     <string name="settings_title">Display settings</string>
     <string name="settings_step_server">Server</string>

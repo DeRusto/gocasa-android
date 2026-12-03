@@ -125,6 +125,19 @@ class DisplaySettingsDeviceTest {
         assertEquals(2, server.pinChecks)
     }
 
+    @Test
+    fun memberWithAnUnreachableServerCanOpenServerRecoveryWithoutAPin() {
+        settings.displayMode = DisplayMode.MEMBER
+        settings.savedServer = SavedServer(null, "http://127.0.0.1:${server.port}/")
+        server.down = true
+
+        val member = device.launch(WallActivity::class.java)
+        assertTrue(device.waitFor(member) { device.shownText(it, "Pick again") })
+        device.clickButton(member, "Pick again")
+        assertTrue(device.waitForResumed(ServerPickerActivity::class.java, 5_000) != null)
+        assertEquals(0, server.pinChecks)
+    }
+
     private fun openWithCornerHold(): Activity {
         device.shell("input swipe 8 8 8 8 5400")
         return device.waitForResumed(DisplaySettingsActivity::class.java, 5_000)!!
