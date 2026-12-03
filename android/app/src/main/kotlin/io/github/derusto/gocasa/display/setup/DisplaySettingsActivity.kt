@@ -41,6 +41,7 @@ class DisplaySettingsActivity : Activity() {
     private var serverUrl: String? = null
     private val memberLoader = Executors.newSingleThreadExecutor()
     private var memberDialog: AlertDialog? = null
+    private var memberSection: MemberSettingsSection? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,7 +81,10 @@ class DisplaySettingsActivity : Activity() {
         setPadding(pad, pad, pad, pad)
         text(size = 28f, top = 0, value = getString(R.string.settings_title))
         modeSwitch()
-        if (settings.displayMode == DisplayMode.MEMBER) button(R.string.member_choose, ::chooseMember)
+        if (settings.displayMode == DisplayMode.MEMBER) {
+            button(R.string.member_choose, ::chooseMember)
+            memberSection = MemberSettingsSection(this@DisplaySettingsActivity, settings).also { it.addTo(this) }
+        }
         SetupStep.entries.forEach { step -> addView(stepRow(step)) }
         if (settings.displayMode == DisplayMode.WALL) {
             sensitivity()
@@ -237,6 +241,12 @@ class DisplaySettingsActivity : Activity() {
     override fun onStop() {
         memberDialog?.dismiss()
         memberDialog = null
+        memberSection?.let {
+            it.close()
+            memberSection = null
+            stepRows.clear()
+            unlocked = false
+        }
         gate?.close()
         gate = null
         CameraWakeStatusBoard.removeListener(onCameraStatus)

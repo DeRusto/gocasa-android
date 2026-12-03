@@ -39,6 +39,10 @@ internal class WallSettings(context: Context) {
             .apply()
     }
 
+    var memberSettings: MemberSettings
+        get() = MemberSettings.read(preferences.getString("memberSettings", null))
+        set(value) = preferences.edit().putString("memberSettings", value.encode()).apply()
+
     var realOff: Boolean
         get() = preferences.getBoolean("realOff", true)
         set(value) = preferences.edit().putBoolean("realOff", value).apply()

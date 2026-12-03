@@ -119,7 +119,7 @@ class WallActivity : Activity() {
 
     private fun showDisplay(screen: View) {
         setContentView(screen)
-        corner = CornerGesture(screen, CORNER_DP * resources.displayMetrics.density, ::openSettings)
+        corner = CornerGesture(screen, CORNER_DP * resources.displayMetrics.density, mode, ::openSettings)
     }
 
     private fun openSettings() {
@@ -208,6 +208,7 @@ class WallActivity : Activity() {
     }
 
     override fun onPause() {
+        corner.stop()
         if (mode == DisplayMode.MEMBER) {
             CameraWakeService.forgetReleaseListener(resumeMember)
             member.pause()

@@ -1,11 +1,15 @@
 package io.github.derusto.gocasa.display.setup
 
+import io.github.derusto.gocasa.display.DisplayMode
+
 /**
- * Tracks one finger held on a corner of the Wall. Display settings opens after [HOLD_MILLIS]
- * unless the finger lifts, leaves the corner or a second finger lands first.
+ * Tracks one finger held on a corner. The Member display uses only top-left.
+ * Lifting, leaving the corner or adding a second finger cancels the hold.
  */
-class CornerHold(private val cornerSize: Float) {
+internal class CornerHold(private val cornerSize: Float, private val mode: DisplayMode) {
     enum class Action { START, CANCEL, NONE }
+
+    val holdMillis = if (mode == DisplayMode.MEMBER) 3_000L else 5_000L
 
     private var corner: Corner? = null
 
@@ -16,7 +20,8 @@ class CornerHold(private val cornerSize: Float) {
         val right = x >= width - cornerSize
         val top = y <= cornerSize
         val bottom = y >= height - cornerSize
-        corner = if ((left || right) && (top || bottom)) Corner(left, top, width, height) else null
+        val allowed = if (mode == DisplayMode.MEMBER) left && top else (left || right) && (top || bottom)
+        corner = if (allowed) Corner(left, top, width, height) else null
         return if (corner != null) Action.START else Action.NONE
     }
 
@@ -32,9 +37,5 @@ class CornerHold(private val cornerSize: Float) {
     private fun cancel(): Action {
         corner = null
         return Action.CANCEL
-    }
-
-    companion object {
-        const val HOLD_MILLIS = 5_000L
     }
 }

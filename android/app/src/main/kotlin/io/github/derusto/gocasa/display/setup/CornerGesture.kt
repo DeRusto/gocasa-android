@@ -4,10 +4,16 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import io.github.derusto.gocasa.display.DisplayMode
 
-/** Opens Display settings after a 5-second hold on a corner of [screen]. Touches still reach the page. */
-internal class CornerGesture(private val screen: View, cornerSizePx: Float, private val onHeld: () -> Unit) {
-    private val hold = CornerHold(cornerSizePx)
+/** Opens Display settings after a hold on an eligible corner. Touches still reach the page. */
+internal class CornerGesture(
+    private val screen: View,
+    cornerSizePx: Float,
+    mode: DisplayMode,
+    onHeld: () -> Unit,
+) {
+    private val hold = CornerHold(cornerSizePx, mode)
     private val main = Handler(Looper.getMainLooper())
     private val fire = Runnable { onHeld() }
 
@@ -22,11 +28,14 @@ internal class CornerGesture(private val screen: View, cornerSizePx: Float, priv
             else -> CornerHold.Action.NONE
         }
         when (action) {
-            CornerHold.Action.START -> main.postDelayed(fire, CornerHold.HOLD_MILLIS)
+            CornerHold.Action.START -> main.postDelayed(fire, hold.holdMillis)
             CornerHold.Action.CANCEL -> main.removeCallbacks(fire)
             CornerHold.Action.NONE -> Unit
         }
     }
 
-    fun stop() = main.removeCallbacks(fire)
+    fun stop() {
+        hold.up()
+        main.removeCallbacks(fire)
+    }
 }
