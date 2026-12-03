@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.github.derusto.gocasa.display.setup.dp
 import io.github.derusto.gocasa.display.server.HealthCheck
 import io.github.derusto.gocasa.display.server.ReconnectEpisode
 import io.github.derusto.gocasa.display.server.SavedServer
@@ -25,6 +26,7 @@ internal class ServerRecovery(
     private val settings: WallSettings,
     private val onReached: (SavedServer) -> Unit,
     onPickAgain: () -> Unit,
+    private val hasMemberPage: (() -> Boolean)? = null,
 ) {
     private val episode = ReconnectEpisode()
     private val worker = Executors.newSingleThreadExecutor()
@@ -34,12 +36,7 @@ internal class ServerRecovery(
         isHealthy = { url -> HealthCheck.check(url) == HealthCheck.Result.OK },
     )
     private val retry = Runnable(::attempt)
-    private val probe = object : Runnable {
-        override fun run() {
-            if (!attempting && !showingCantReach) attempt()
-            main.postDelayed(this, RETRY_MS)
-        }
-    }
+    private var checking = false
     private var attempting = false
     private lateinit var retrying: TextView
 
@@ -66,12 +63,31 @@ internal class ServerRecovery(
         }, centered())
     }
 
+    val memberBanner: View? = hasMemberPage?.let {
+        LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(activity.dp(16), 0, activity.dp(8), 0)
+            setBackgroundColor(0xFF242424.toInt())
+            visibility = View.GONE
+            addView(TextView(activity).apply {
+                setText(R.string.member_retrying_banner)
+                setTextColor(Color.WHITE)
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            })
+            addView(Button(activity).apply {
+                setText(R.string.unreachable_pick_again)
+                setOnClickListener { onPickAgain() }
+            })
+        }
+    }
+
     private fun centered() = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.WRAP_CONTENT,
         LinearLayout.LayoutParams.WRAP_CONTENT,
     )
 
-    val showingCantReach get() = cantReachScreen.visibility == View.VISIBLE
+    private val showingCantReach
+        get() = cantReachScreen.visibility == View.VISIBLE || memberBanner?.visibility == View.VISIBLE
 
     fun loadFailed() {
         if (attempting || showingCantReach) return
@@ -81,15 +97,33 @@ internal class ServerRecovery(
         }
     }
 
-    /** The native Member display has no WebView to report a load failure. */
+    /** The Member page stays loaded during an outage, so probe even without a navigation error. */
     fun startChecking() {
-        main.removeCallbacks(probe)
-        probe.run()
+        checking = true
+        checkNow()
     }
 
-    fun stopChecking() = main.removeCallbacks(probe)
+    fun checkNow() {
+        if (!checking || attempting) return
+        main.removeCallbacks(retry)
+        attempt()
+    }
+
+    fun stopChecking() {
+        checking = false
+        main.removeCallbacks(retry)
+    }
 
     fun loaded() = episode.loaded()
+
+    fun memberLoadFailed() {
+        if (checking) showCantReach()
+    }
+
+    fun memberReached() {
+        cantReachScreen.visibility = View.GONE
+        memberBanner?.visibility = View.GONE
+    }
 
     fun stop() {
         main.removeCallbacksAndMessages(null)
@@ -103,28 +137,30 @@ internal class ServerRecovery(
             val reached = reconnect.reach(saved)
             main.post {
                 attempting = false
-                if (activity.isDestroyed) return@post
-                when {
-                    reached != null -> reach(saved, reached)
-                    showingCantReach -> main.postDelayed(retry, RETRY_MS)
-                    else -> showCantReach()
+                if (activity.isDestroyed || hasMemberPage != null && !checking) return@post
+                if (settings.savedServer != saved) return@post
+                if (reached == null) {
+                    showCantReach()
+                } else {
+                    if (reached != saved) settings.relocateServer(reached)
+                    if (hasMemberPage == null) cantReachScreen.visibility = View.GONE
+                    onReached(reached)
+                    if (checking) scheduleRetry()
                 }
             }
         }
     }
 
-    private fun reach(saved: SavedServer, reached: SavedServer) {
-        // Only save the server we tried, in case someone picked another meanwhile.
-        if (settings.savedServer != saved) return
-        if (reached != saved) settings.savedServer = reached
-        cantReachScreen.visibility = View.GONE
-        onReached(reached)
-    }
-
     private fun showCantReach() {
         val saved = settings.savedServer ?: return
         retrying.text = activity.getString(R.string.unreachable_retrying, saved.name ?: saved.url)
-        cantReachScreen.visibility = View.VISIBLE
+        val keepPage = hasMemberPage?.invoke() == true
+        cantReachScreen.visibility = if (keepPage) View.GONE else View.VISIBLE
+        memberBanner?.visibility = if (keepPage) View.VISIBLE else View.GONE
+        scheduleRetry()
+    }
+
+    private fun scheduleRetry() {
         main.removeCallbacks(retry)
         main.postDelayed(retry, RETRY_MS)
     }

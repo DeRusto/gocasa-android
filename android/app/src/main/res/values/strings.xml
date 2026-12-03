@@ -72,8 +72,15 @@
     <string name="display_mode_title">Display mode</string>
     <string name="display_mode_wall">Wall display</string>
     <string name="display_mode_member">Member display</string>
-    <string name="display_mode_member_note">Choosing Member display pauses the Wall display. Member pages will be available in a future build.</string>
-    <string name="display_mode_member_pending">Member pages will be available in a future build. Hold a corner for 5 seconds to open Display settings.</string>
+    <string name="member_choose">Choose Member</string>
+    <string name="member_choose_another">Choose another Member</string>
+    <string name="member_none_selected">Ask an Admin to choose whose Member page to show.</string>
+    <string name="member_loading_list">Loading Members…</string>
+    <string name="member_loading_page">Loading Member page…</string>
+    <string name="member_list_empty">GoCasa has no active Members to choose from.</string>
+    <string name="member_list_unavailable">Couldn\'t load Members from GoCasa.</string>
+    <string name="member_unavailable">This Member page isn\'t available. Ask an Admin to choose another Member.</string>
+    <string name="member_retrying_banner">Can\'t reach GoCasa, retrying</string>
     <string name="settings_back_to_display">Back to display</string>
     <string name="display_mode_apply">Apply mode</string>
     <string name="settings_title">Display settings</string>

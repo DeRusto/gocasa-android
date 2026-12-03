@@ -66,7 +66,7 @@ internal class DeviceTestSupport {
     }
 
     fun clickButton(activity: Activity, label: String) {
-        fun button(root: View) = find(root) { it is Button && it.text.toString() == label } as Button?
+        fun button(root: View) = find(root) { it is Button && it.isShown && it.text.toString() == label } as Button?
         check(waitFor(activity, 10_000) { button(it)?.let { button -> button.isShown && button.isEnabled } == true }) {
             "Button \"$label\" is unavailable"
         }

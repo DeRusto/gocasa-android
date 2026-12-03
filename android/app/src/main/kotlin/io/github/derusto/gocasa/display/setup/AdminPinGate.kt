@@ -9,21 +9,21 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import io.github.derusto.gocasa.display.R
-import io.github.derusto.gocasa.display.server.AdminMember
-import io.github.derusto.gocasa.display.server.AdminPinApi
+import io.github.derusto.gocasa.display.server.DisplayMember
+import io.github.derusto.gocasa.display.server.GoCasaApi
 import io.github.derusto.gocasa.display.server.PinResult
 import java.util.concurrent.Executors
 
 /** Holds the PIN only while entering it and while its one server request is in flight. */
 internal class AdminPinGate(
     private val context: Context,
-    private val api: AdminPinApi?,
+    private val api: GoCasaApi?,
     private val onVerified: () -> Unit,
     onClose: () -> Unit,
 ) {
     private val worker = Executors.newSingleThreadExecutor()
     private val pin = StringBuilder()
-    private var admins = emptyList<AdminMember>()
+    private var admins = emptyList<DisplayMember>()
     private var busy = false
     private val content = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL

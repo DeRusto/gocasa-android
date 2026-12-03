@@ -12,16 +12,16 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
-class AdminPinApiTest {
+class GoCasaApiTest {
     private lateinit var server: HttpServer
-    private lateinit var api: AdminPinApi
+    private lateinit var api: GoCasaApi
     private val received = LinkedBlockingQueue<Request>()
 
     @Before
     fun startServer() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.start()
-        api = AdminPinApi("http://127.0.0.1:${server.address.port}/house/")
+        api = GoCasaApi("http://127.0.0.1:${server.address.port}/house/")
     }
 
     @After
@@ -37,14 +37,18 @@ class AdminPinApiTest {
               {"id": 42, "name": "Sam", "color": "#2a9d8f", "avatarUrl": null, "admin": true}
             ]
         """.trimIndent())
-        assertEquals(listOf(AdminMember(42, "Sam")), api.admins())
+        assertEquals(listOf(DisplayMember(42, "Sam", admin = true)), api.admins())
         assertEquals(Request("GET", null, ""), request())
+        assertEquals(
+            listOf(DisplayMember(3, "Mia", admin = false), DisplayMember(42, "Sam", admin = true)),
+            api.members(),
+        )
     }
 
     @Test
     fun anEmptyListAndAFailedRequestAreDifferent() {
         serve("members", 200, "[]")
-        assertEquals(emptyList<AdminMember>(), api.admins())
+        assertEquals(emptyList<DisplayMember>(), api.admins())
         server.removeContext("/house/api/v1/members")
         serve("members", 503, "offline")
         assertNull(api.admins())

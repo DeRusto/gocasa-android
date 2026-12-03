@@ -16,10 +16,28 @@ internal class WallSettings(context: Context) {
     /** The GoCasa server the Wall opens, or null until one is picked. */
     var savedServer: SavedServer?
         get() = preferences.getString("serverUrl", null)?.let { SavedServer(preferences.getString("serverName", null), it) }
-        set(value) = preferences.edit()
-            .putString("serverUrl", value?.url)
-            .putString("serverName", value?.name)
+        set(value) = saveServer(value, keepMember = value?.url == savedServer?.url)
+
+    /** DNS-SD rediscovered the same server at a different address. */
+    fun relocateServer(server: SavedServer) = saveServer(server, keepMember = true)
+
+    private fun saveServer(server: SavedServer?, keepMember: Boolean) {
+        preferences.edit()
+            .putString("serverUrl", server?.url)
+            .putString("serverName", server?.name)
+            .apply { if (!keepMember) remove("memberId") }
             .apply()
+    }
+
+    val memberId: Long?
+        get() = preferences.getLong("memberId", 0).takeIf { it > 0 }
+
+    fun showMember(id: Long) {
+        preferences.edit()
+            .putLong("memberId", id)
+            .putString("displayMode", DisplayMode.MEMBER.storedValue)
+            .apply()
+    }
 
     var realOff: Boolean
         get() = preferences.getBoolean("realOff", true)

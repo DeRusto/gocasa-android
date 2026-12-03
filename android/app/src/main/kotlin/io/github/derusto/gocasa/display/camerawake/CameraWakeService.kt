@@ -28,6 +28,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import io.github.derusto.gocasa.display.WallActivity
+import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.WallSettings
 
 /**
@@ -44,7 +45,12 @@ class CameraWakeService : Service() {
     private val settings by lazy { WallSettings(this) }
     private val main = Handler(Looper.getMainLooper())
 
+    @Volatile private var stopping = false
+
     // Touched only on the camera thread.
+    private var pendingOpens = 0
+    private val closingCameras = mutableSetOf<CameraDevice>()
+    private var cameraCleanupStarted = false
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var reader: ImageReader? = null
@@ -58,6 +64,8 @@ class CameraWakeService : Service() {
     @SuppressLint("WakelockTimeout") // Held until the service stops, which releases it.
     override fun onCreate() {
         super.onCreate()
+        if (settings.displayMode != DisplayMode.WALL) return
+        activeServices++
         thread = HandlerThread("camera-wake").apply { start() }
         camera = Handler(thread.looper)
         // A foreground service keeps the process alive but not the CPU awake once lockNow() has
@@ -70,6 +78,10 @@ class CameraWakeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!::camera.isInitialized || settings.displayMode != DisplayMode.WALL) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         try {
             goForeground()
         } catch (e: RuntimeException) {
@@ -82,14 +94,33 @@ class CameraWakeService : Service() {
     }
 
     override fun onDestroy() {
-        camera.removeCallbacksAndMessages(null)
-        camera.post {
-            releaseCamera()
-            thread.quitSafely()
+        if (::camera.isInitialized) {
+            stopping = true
+            camera.post {
+                cameraCleanupStarted = true
+                camera.removeCallbacks(checkForStall)
+                releaseCamera()
+                finishCameraCleanup()
+            }
+            cpuWakeLock.release()
         }
-        cpuWakeLock.release()
-        CameraWakeStatusBoard.publish(CameraWakeStatus(CameraWakeState.OFF))
         super.onDestroy()
+    }
+
+    // The last camera open may still be delivering its callback on this thread.
+    private fun finishCameraCleanup() {
+        if (!cameraCleanupStarted || pendingOpens != 0 || closingCameras.isNotEmpty()) return
+        cameraCleanupStarted = false
+        thread.quitSafely()
+        main.post {
+            activeServices--
+            if (activeServices == 0) {
+                CameraWakeStatusBoard.publish(CameraWakeStatus(CameraWakeState.OFF))
+                val listeners = releaseListeners.toList()
+                releaseListeners.clear()
+                listeners.forEach { it() }
+            }
+        }
     }
 
     private fun goForeground() {
@@ -111,6 +142,7 @@ class CameraWakeService : Service() {
     }
 
     private fun openCamera() {
+        if (stopping || settings.displayMode != DisplayMode.WALL) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             Log.w(TAG, "Camera wake has no camera permission")
             stopSelf()
@@ -137,19 +169,48 @@ class CameraWakeService : Service() {
         val frames = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2)
         frames.setOnImageAvailableListener({ onImage(it) }, camera)
         reader = frames
-        try {
-            manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
-                override fun onOpened(opened: CameraDevice) {
+        val callback = object : CameraDevice.StateCallback() {
+            private var openPending = true
+
+            fun openCompleted() {
+                if (!openPending) return
+                openPending = false
+                pendingOpens--
+            }
+
+            override fun onOpened(opened: CameraDevice) {
+                openCompleted()
+                // A stalled open can finish after its reader was replaced by a retry.
+                if (stopping || settings.displayMode != DisplayMode.WALL || frames !== reader) {
+                    closeCamera(opened)
+                } else {
                     device = opened
                     startCapture(opened, frames)
                 }
+                finishCameraCleanup()
+            }
 
-                override fun onDisconnected(closed: CameraDevice) = onCameraLost(closed, "disconnected")
+            override fun onDisconnected(closed: CameraDevice) {
+                openCompleted()
+                onCameraLost(closed, "disconnected")
+            }
 
-                override fun onError(closed: CameraDevice, error: Int) = onCameraLost(closed, "error $error")
-            }, camera)
+            override fun onError(closed: CameraDevice, error: Int) {
+                openCompleted()
+                onCameraLost(closed, "error $error")
+            }
+
+            override fun onClosed(closed: CameraDevice) {
+                closingCameras.remove(closed)
+                finishCameraCleanup()
+            }
+        }
+        pendingOpens++
+        try {
+            manager.openCamera(cameraId, callback, camera)
         } catch (e: Exception) {
             // CameraAccessException, or SecurityException if the permission was taken away.
+            callback.openCompleted()
             retryLater(CameraWakeState.NOT_SENDING_FRAMES, "can't open camera $cameraId: $e")
         }
     }
@@ -157,7 +218,7 @@ class CameraWakeService : Service() {
     private fun startCapture(opened: CameraDevice, frames: ImageReader) {
         val callback = object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(configured: CameraCaptureSession) {
-                if (device !== opened) return configured.close()
+                if (stopping || settings.displayMode != DisplayMode.WALL || device !== opened) return configured.close()
                 session = configured
                 try {
                     val request = opened.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
@@ -188,15 +249,18 @@ class CameraWakeService : Service() {
     }
 
     private fun onCameraLost(closed: CameraDevice, why: String) {
-        if (device === closed) {
+        if (stopping) {
+            closeCamera(closed)
+            finishCameraCleanup()
+        } else if (device === closed) {
             retryLater(CameraWakeState.NOT_SENDING_FRAMES, "camera $why")
         } else {
-            closed.close()
+            closeCamera(closed)
         }
     }
 
     private fun onImage(frames: ImageReader) {
-        if (frames !== reader) return
+        if (stopping || settings.displayMode != DisplayMode.WALL || frames !== reader) return
         val image = frames.acquireLatestImage() ?: return
         image.use {
             val now = SystemClock.elapsedRealtime()
@@ -219,6 +283,7 @@ class CameraWakeService : Service() {
 
     /** Turns the screen on by launching the Wall, and has the Wall send `wake` to the page. */
     private fun wakeWall() {
+        if (stopping || settings.displayMode != DisplayMode.WALL) return
         Log.i(TAG, "Camera wake")
         // Android may refuse this launch from the background (an Android 16 emulator does, once
         // the Wall has been hidden for 10 s). The wake lock below then lights the screen, and the
@@ -240,6 +305,7 @@ class CameraWakeService : Service() {
     }
 
     private fun watchForStall() {
+        if (stopping) return
         if (recovery.isStalled(SystemClock.elapsedRealtime())) {
             retryLater(CameraWakeState.NOT_SENDING_FRAMES, "no frames for 10 s")
         }
@@ -256,6 +322,7 @@ class CameraWakeService : Service() {
     }
 
     private fun publish(status: CameraWakeStatus) {
+        if (stopping) return
         if (status.state != CameraWakeStatusBoard.status.state) Log.i(TAG, "Camera wake is ${status.state}")
         CameraWakeStatusBoard.publish(status)
     }
@@ -263,13 +330,18 @@ class CameraWakeService : Service() {
     private fun releaseCamera() {
         camera.removeCallbacks(reopenCamera)
         session?.close()
-        device?.close()
+        device?.let(::closeCamera)
         reader?.close()
         session = null
         device = null
         reader = null
         detector = null
         gate = FrameRateGate()
+    }
+
+    private fun closeCamera(camera: CameraDevice) {
+        // The release signal is onClosed, delivered later on the camera thread.
+        if (closingCameras.add(camera)) camera.close()
     }
 
     private fun facingOf(manager: CameraManager, id: String): CameraFacing =
@@ -289,7 +361,20 @@ class CameraWakeService : Service() {
         /** The Wall Activity's handler for a Camera wake. Main thread only. */
         internal var wallListener: (() -> Unit)? = null
 
+        // Main thread. A stopped service still counts until Camera2 has been closed.
+        private var activeServices = 0
+        private val releaseListeners = mutableSetOf<() -> Unit>()
+
+        fun whenReleased(listener: () -> Unit) {
+            if (activeServices == 0) listener() else releaseListeners += listener
+        }
+
+        fun forgetReleaseListener(listener: () -> Unit) {
+            releaseListeners -= listener
+        }
+
         fun start(context: Context) {
+            if (WallSettings(context).displayMode != DisplayMode.WALL) return
             context.startForegroundService(Intent(context, CameraWakeService::class.java))
         }
 

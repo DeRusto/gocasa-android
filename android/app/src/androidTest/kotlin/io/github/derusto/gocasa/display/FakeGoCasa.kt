@@ -7,14 +7,15 @@ import java.io.Closeable
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.json.JSONObject
 
 /**
  * A stand-in GoCasa on this device: answers `/healthz` and serves a page naming itself, and
- * advertises `_gocasa._tcp` with NsdManager under [requestedName].
+ * optionally advertises `_gocasa._tcp` with NsdManager under [requestedName].
  */
-internal class FakeGoCasa(context: Context, requestedName: String, ver: String) : Closeable {
+internal class FakeGoCasa(context: Context, requestedName: String, ver: String? = null) : Closeable {
     private val socket = ServerSocket(0)
     private val nsd = context.getSystemService(NsdManager::class.java)
     val port get() = socket.localPort
@@ -26,9 +27,12 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
 
     /** Script the page runs on load, such as a Bridge `state`. */
     @Volatile var pageScript = ""
+    @Volatile var memberPageDown = false
+    private val failedMemberRequests = AtomicInteger()
+    val memberPageFailures get() = failedMemberRequests.get()
+    @Volatile var miaAvailable = true
     @Volatile var pinResult = "yes"
     @Volatile var pinChecks = 0
-    @Volatile var healthChecks = 0
 
     private val registration = object : NsdManager.RegistrationListener {
         val registered = CountDownLatch(1)
@@ -47,15 +51,17 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
 
     init {
         thread(isDaemon = true) { serve() }
-        val info = NsdServiceInfo().apply {
-            serviceName = requestedName
-            serviceType = "_gocasa._tcp"
-            port = socket.localPort
-            setAttribute("txtvers", "1")
-            setAttribute("ver", ver)
+        if (ver != null) {
+            val info = NsdServiceInfo().apply {
+                serviceName = requestedName
+                serviceType = "_gocasa._tcp"
+                port = socket.localPort
+                setAttribute("txtvers", "1")
+                setAttribute("ver", ver)
+            }
+            nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registration)
+            check(registration.registered.await(10, TimeUnit.SECONDS)) { "$requestedName wasn't advertised" }
         }
-        nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registration)
-        check(registration.registered.await(10, TimeUnit.SECONDS)) { "$requestedName wasn't advertised" }
     }
 
     private fun serve() {
@@ -68,12 +74,19 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
                     val headers = generateSequence(input::readLine).takeWhile { it.isNotEmpty() }.toList()
                     val isMembers = requestLine.startsWith("GET /api/v1/members ")
                     val isPin = requestLine.startsWith("POST /api/v1/pin ")
-                    val status = if (down) "502 Bad Gateway" else "200 OK"
-                    val body = if (down) {
+                    val memberId = Regex("""GET /members/(\d+) """).find(requestLine)?.groupValues?.get(1)
+                    val unavailable = memberId == "3" && !miaAvailable
+                    val noResponse = down || memberId != null && memberPageDown
+                    val status = when {
+                        noResponse -> "502 Bad Gateway"
+                        unavailable -> "404 Not Found"
+                        else -> "200 OK"
+                    }
+                    val body = if (noResponse) {
                         "proxy error"
                     } else if (isMembers) {
-                        """[{"id":3,"name":"Mia","color":"#f4a261","avatarUrl":null,"admin":false},
-                            {"id":1,"name":"Sam","color":"#2a9d8f","avatarUrl":null,"admin":true}]"""
+                        val mia = """{"id":3,"name":"Mia","color":"#f4a261","avatarUrl":null,"admin":false},"""
+                        """[${if (miaAvailable) mia else ""}{"id":1,"name":"Sam","color":"#2a9d8f","avatarUrl":null,"admin":true}]"""
                     } else if (isPin) {
                         val length = headers.first { it.startsWith("Content-Length:", ignoreCase = true) }
                             .substringAfter(':').trim().toInt()
@@ -86,8 +99,11 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
                         }
                         JSONObject().put("result", result).toString()
                     } else if (requestLine.startsWith("GET /healthz ")) {
-                        healthChecks++
                         "ok\n"
+                    } else if (unavailable) {
+                        "<h1>This Member page isn't available. Ask an Admin to choose another Member.</h1>"
+                    } else if (memberId != null) {
+                        "<h1>Member $memberId</h1><script>$pageScript</script>"
                     } else {
                         "<!doctype html><title>$name</title><body style=\"background:#fff;font:32px sans-serif\"><h1>$name on port $port</h1><script>$pageScript</script>"
                     }
@@ -101,13 +117,14 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
                         ("HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\n" +
                             "Connection: close\r\n\r\n").toByteArray() + bytes,
                     )
+                    if (memberId != null && noResponse) failedMemberRequests.incrementAndGet()
                 }
             }
         }
     }
 
     override fun close() {
-        runCatching { nsd.unregisterService(registration) }
+        if (registration.registered.count == 0L) runCatching { nsd.unregisterService(registration) }
         socket.close()
     }
 }

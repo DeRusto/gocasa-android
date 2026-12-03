@@ -14,7 +14,6 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
-import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -24,7 +23,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import io.github.derusto.gocasa.display.camerawake.CameraWakeAction
 import io.github.derusto.gocasa.display.camerawake.CameraWakeService
 import io.github.derusto.gocasa.display.camerawake.cameraWakeAction
@@ -33,10 +31,8 @@ import io.github.derusto.gocasa.display.setup.CornerGesture
 import io.github.derusto.gocasa.display.setup.DeviceSetup
 import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
 import io.github.derusto.gocasa.display.setup.SetupActivity
-import io.github.derusto.gocasa.display.setup.dp
 import io.github.derusto.gocasa.display.setup.screenOnLaunch
 import io.github.derusto.gocasa.display.setup.shouldPromptForCamera
-import io.github.derusto.gocasa.display.setup.text
 import io.github.derusto.gocasa.display.update.UpdateBadge
 import io.github.derusto.gocasa.display.update.UpdateChecks
 
@@ -64,6 +60,9 @@ class WallActivity : Activity() {
     private var shownServer: SavedServer? = null
     private lateinit var corner: CornerGesture
     private lateinit var updateBadge: UpdateBadge
+    private lateinit var member: MemberDisplay
+    private lateinit var memberIdleDim: MemberIdleDim
+    private val resumeMember = { member.resume() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,23 +76,10 @@ class WallActivity : Activity() {
     }
 
     private fun showMember() {
-        shownServer = settings.savedServer
-        recovery = ServerRecovery(this, settings, { reached ->
-            shownServer = reached
-            recovery.loaded()
-        }, ::pickServer)
-        val placeholder = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            val pad = dp(24)
-            setPadding(pad, pad, pad, pad)
-            text(size = 28f, top = 0, value = getString(R.string.display_mode_member))
-            text(value = getString(R.string.display_mode_member_pending))
-        }
-        showDisplay(FrameLayout(this).apply {
-            addView(placeholder, FrameLayout.LayoutParams(-1, -1))
-            addView(recovery.cantReachScreen, FrameLayout.LayoutParams(-1, -1))
-        })
+        CameraWakeService.stop(this)
+        member = MemberDisplay(this, settings, ::openSettings, ::pickServer)
+        memberIdleDim = MemberIdleDim(window)
+        showDisplay(member.view)
     }
 
     private fun showWall(savedInstanceState: Bundle?) {
@@ -133,9 +119,11 @@ class WallActivity : Activity() {
 
     private fun showDisplay(screen: View) {
         setContentView(screen)
-        corner = CornerGesture(screen, CORNER_DP * resources.displayMetrics.density) {
-            startActivity(Intent(this, DisplaySettingsActivity::class.java))
-        }
+        corner = CornerGesture(screen, CORNER_DP * resources.displayMetrics.density, ::openSettings)
+    }
+
+    private fun openSettings() {
+        startActivity(Intent(this, DisplaySettingsActivity::class.java))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -156,15 +144,17 @@ class WallActivity : Activity() {
         if (mode == DisplayMode.WALL) {
             updateBadge.refresh() // Display settings may have checked.
             if (server != shownServer) load(server)
-        } else if (server != shownServer) {
-            recreate() // The recovery picker saved a different server.
+        } else if (server != member.server || settings.memberId != member.memberId) {
+            recreate()
         } else {
-            recovery.startChecking()
+            memberIdleDim.touch()
+            CameraWakeService.whenReleased(resumeMember)
         }
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         corner.onTouch(event)
+        if (mode == DisplayMode.MEMBER) memberIdleDim.touch()
         return super.dispatchTouchEvent(event)
     }
 
@@ -218,7 +208,11 @@ class WallActivity : Activity() {
     }
 
     override fun onPause() {
-        if (mode == DisplayMode.MEMBER) recovery.stopChecking()
+        if (mode == DisplayMode.MEMBER) {
+            CameraWakeService.forgetReleaseListener(resumeMember)
+            member.pause()
+            memberIdleDim.pause()
+        }
         super.onPause()
     }
 
@@ -230,7 +224,7 @@ class WallActivity : Activity() {
     // Sent once the screen is on and the page has said its state (a Wall the wake had to create
     // waits for its page to load).
     private fun sendPendingWake() {
-        if (!wakePending || cameraWake == null) return
+        if (settings.displayMode != DisplayMode.WALL || !wakePending || cameraWake == null) return
         if (!getSystemService(PowerManager::class.java).isInteractive) return
         wakePending = false
         if (cameraWake == true) page?.sendWake()
@@ -315,13 +309,15 @@ class WallActivity : Activity() {
 
     override fun onDestroy() {
         corner.stop()
-        recovery.stop()
         if (mode == DisplayMode.WALL) {
+            recovery.stop()
             unregisterReceiver(screenOn)
             updateBadge.stop()
             if (CameraWakeService.wallListener === onCameraWake) CameraWakeService.wallListener = null
             (webView.parent as FrameLayout).removeView(webView)
             webView.destroy()
+        } else {
+            member.close()
         }
         super.onDestroy()
     }
