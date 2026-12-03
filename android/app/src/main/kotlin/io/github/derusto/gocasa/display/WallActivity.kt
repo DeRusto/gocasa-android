@@ -77,7 +77,7 @@ class WallActivity : Activity() {
 
     private fun showMember() {
         CameraWakeService.stop(this)
-        member = MemberDisplay(this, settings, ::openSettings, ::pickServer)
+        member = MemberDisplay(this, settings, ::openSettings, ::pickServer) { corner.isHolding }
         memberIdleDim = MemberIdleDim(window)
         showDisplay(member.view)
     }

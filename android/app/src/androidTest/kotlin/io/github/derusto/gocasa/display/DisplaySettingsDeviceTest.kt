@@ -36,7 +36,6 @@ class DisplaySettingsDeviceTest {
     @Before
     fun setUp() {
         context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
-        device.holdHomeRole()
         server = FakeGoCasa(context, "GoCasa PIN")
         settings.setupFinished = true
         settings.savedServer = SavedServer("GoCasa PIN", "http://127.0.0.1:${server.port}/")
@@ -90,13 +89,9 @@ class DisplaySettingsDeviceTest {
     }
 
     @Test
-    fun memberCornerHoldOpensThePinGateAndSettingsPersistAfterReentry() {
-        val automation = device.instrumentation.uiAutomation
-        automation.serviceInfo = automation.serviceInfo.apply {
-            flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
-        }
+    fun memberCornerHoldRequiresTheTopLeftAndAValidPinOnEachEntry() {
         settings.showMember(3)
-        val display = device.launch(WallActivity::class.java)
+        val display = launchDisplay()
         assertMemberPage(display, 3)
 
         holdCorner(display, topLeft = true, millis = 2100)
@@ -108,11 +103,34 @@ class DisplaySettingsDeviceTest {
         device.enterAdminPin(screen)
         assertTrue(device.waitFor(screen) { device.shownText(it, "Bedtime and Wake time") })
         assertFalse(device.waitFor(screen, 0) { device.shownText(it, "Wake sensitivity") })
+        device.clickButton(screen, "Back to display")
+        // Android can cancel input during the outgoing settings window's transition.
+        assertTrue(device.waitUntil(5_000) { screen.isDestroyed && device.resumed() === display })
+        device.instrumentation.uiAutomation.waitForIdle(1_000, 5_000)
+
+        assertLocked(openWithCornerHold(member = true))
+        assertEquals(1, server.pinChecks)
+    }
+
+    @Test
+    fun nativeMemberControlsSaveAndRestoreTheirValues() {
+        val automation = device.instrumentation.uiAutomation
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        }
+        settings.showMember(3)
+        val screen = device.launch(DisplaySettingsActivity::class.java)
+        device.enterAdminPin(screen)
+        assertTrue(device.waitFor(screen) { device.shownText(it, "Bedtime and Wake time") })
 
         changeTime(screen, "Weekdays, Bedtime", 20, 15)
         changeTime(screen, "Weekdays, Wake time", 6, 45)
         changeTime(screen, "Weekends, Bedtime", 21, 30)
         changeTime(screen, "Weekends, Wake time", 8, 10)
+        toggle(screen, "Weekends, Alarm")
+        assertTrue(settings.memberSettings.weekend.alarm)
+        assertFalse(settings.memberSettings.weekday.alarm)
+        toggle(screen, "Weekends, Alarm")
         toggle(screen, "Weekdays, Alarm")
         toggle(screen, "Night light")
         device.instrumentation.runOnMainSync {
@@ -133,12 +151,13 @@ class DisplaySettingsDeviceTest {
         )
         assertTrue(device.waitUntil(5_000) { WallSettings(context).memberSettings == expected })
         device.clickButton(screen, "Back to display")
-        assertTrue(device.waitUntil(5_000) { device.resumed() === display })
+        assertTrue(device.waitUntil(5_000) { screen.isDestroyed })
 
-        val reopened = openWithCornerHold(member = true)
+        val reopened = device.launch(DisplaySettingsActivity::class.java)
         assertLocked(reopened)
         device.enterAdminPin(reopened)
         assertTrue(device.waitFor(reopened) { device.shownText(it, "Sleep sound volume · 73%") })
+        device.screenshot("member-settings-entry")
         scrollTo(reopened, "Bedtime and Wake time")
         device.screenshot("member-schedule")
         scrollTo(reopened, "Night light")
@@ -156,7 +175,7 @@ class DisplaySettingsDeviceTest {
         settings.realOff = false
         settings.wakeSensitivity = 31.0
         assertEquals(DisplayMode.WALL, settings.displayMode)
-        val wall = device.launch(WallActivity::class.java)
+        val wall = launchDisplay()
         assertTrue(device.waitFor(wall) { device.find(it) { view -> view is WebView } != null })
         assertTrue(device.waitUntil(10_000) { CameraWakeStatusBoard.status.state == CameraWakeState.RUNNING })
 
@@ -208,7 +227,7 @@ class DisplaySettingsDeviceTest {
     fun memberDetectsAnOutageWhileOpenAndCanPickAServerWithoutAPin() {
         settings.savedServer = SavedServer(null, "http://127.0.0.1:${server.port}/")
         settings.showMember(3)
-        val member = device.launch(WallActivity::class.java)
+        val member = launchDisplay()
         assertMemberPage(member, 3)
 
         server.down = true
@@ -231,7 +250,7 @@ class DisplaySettingsDeviceTest {
     @Test
     fun recoveryStaysAvailableWhenThePageFailsButHealthStillAnswers() {
         settings.showMember(3)
-        val member = device.launch(WallActivity::class.java)
+        val member = launchDisplay()
         assertMemberPage(member, 3)
         server.memberPageDown = true
         device.instrumentation.runOnMainSync {
@@ -251,7 +270,7 @@ class DisplaySettingsDeviceTest {
     @Test
     fun inactiveMemberCanBeReplacedOnlyAfterAnAdminPin() {
         settings.showMember(3)
-        val member = device.launch(WallActivity::class.java)
+        val member = launchDisplay()
         assertMemberPage(member, 3)
         server.miaAvailable = false
         assertTrue(device.waitFor(member) {
@@ -298,6 +317,11 @@ class DisplaySettingsDeviceTest {
         return result.poll(5, java.util.concurrent.TimeUnit.SECONDS) == "\"object\""
     }
 
+    private fun launchDisplay(): WallActivity {
+        device.holdHomeRole()
+        return device.launch(WallActivity::class.java)
+    }
+
     private fun openWithCornerHold(member: Boolean = false): Activity {
         val display = checkNotNull(device.resumed())
         holdCorner(display, topLeft = member, millis = if (member) 3600 else 5600)
@@ -315,8 +339,10 @@ class DisplaySettingsDeviceTest {
             val root = display.window.decorView
             // Stay inside the app's corner while avoiding Android's edge gestures.
             val inset = display.dp(40)
-            x = if (topLeft) inset else root.width - inset
-            y = if (topLeft) inset else root.height - inset
+            val location = IntArray(2)
+            root.getLocationOnScreen(location)
+            x = location[0] + if (topLeft) inset else root.width - inset
+            y = location[1] + if (topLeft) inset else root.height - inset
         }
         device.shell("input swipe $x $y $x $y $millis")
     }

@@ -242,6 +242,7 @@ class DisplaySettingsActivity : Activity() {
         memberDialog?.dismiss()
         memberDialog = null
         memberSection?.let {
+            // Rebuild the Member settings after a fresh PIN check on return.
             it.close()
             memberSection = null
             stepRows.clear()

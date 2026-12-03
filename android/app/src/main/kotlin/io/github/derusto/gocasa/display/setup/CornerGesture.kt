@@ -14,6 +14,7 @@ internal class CornerGesture(
     onHeld: () -> Unit,
 ) {
     private val hold = CornerHold(cornerSizePx, mode)
+    val isHolding: Boolean get() = hold.isHolding
     private val main = Handler(Looper.getMainLooper())
     private val fire = Runnable { onHeld() }
 
