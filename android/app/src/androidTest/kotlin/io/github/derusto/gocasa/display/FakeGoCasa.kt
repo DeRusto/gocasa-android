@@ -8,6 +8,7 @@ import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import org.json.JSONObject
 
 /**
  * A stand-in GoCasa on this device: answers `/healthz` and serves a page naming itself, and
@@ -25,6 +26,10 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
 
     /** Script the page runs on load, such as a Bridge `state`. */
     @Volatile var pageScript = ""
+    @Volatile var pinResult = "yes"
+    @Volatile var pinChecks = 0
+    @Volatile var healthChecks = 0
+
     private val registration = object : NsdManager.RegistrationListener {
         val registered = CountDownLatch(1)
 
@@ -58,16 +63,39 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String) 
             val client = runCatching { socket.accept() }.getOrNull() ?: return
             thread(isDaemon = true) {
                 client.use {
-                    val requestLine = it.getInputStream().bufferedReader().readLine().orEmpty()
+                    val input = it.getInputStream().bufferedReader()
+                    val requestLine = input.readLine().orEmpty()
+                    val headers = generateSequence(input::readLine).takeWhile { it.isNotEmpty() }.toList()
+                    val isMembers = requestLine.startsWith("GET /api/v1/members ")
+                    val isPin = requestLine.startsWith("POST /api/v1/pin ")
                     val status = if (down) "502 Bad Gateway" else "200 OK"
                     val body = if (down) {
                         "proxy error"
+                    } else if (isMembers) {
+                        """[{"id":3,"name":"Mia","color":"#f4a261","avatarUrl":null,"admin":false},
+                            {"id":1,"name":"Sam","color":"#2a9d8f","avatarUrl":null,"admin":true}]"""
+                    } else if (isPin) {
+                        val length = headers.first { it.startsWith("Content-Length:", ignoreCase = true) }
+                            .substringAfter(':').trim().toInt()
+                        val attempt = JSONObject(CharArray(length) { input.read().toChar() }.concatToString())
+                        pinChecks++
+                        val result = if (attempt.getLong("memberId") == 1L && attempt.getString("pin") == "0042") {
+                            pinResult
+                        } else {
+                            "no"
+                        }
+                        JSONObject().put("result", result).toString()
                     } else if (requestLine.startsWith("GET /healthz ")) {
+                        healthChecks++
                         "ok\n"
                     } else {
                         "<!doctype html><title>$name</title><body style=\"background:#fff;font:32px sans-serif\"><h1>$name on port $port</h1><script>$pageScript</script>"
                     }
-                    val type = if (body == "ok\n") "text/plain" else "text/html"
+                    val type = when {
+                        isMembers || isPin -> "application/json"
+                        body == "ok\n" -> "text/plain"
+                        else -> "text/html"
+                    }
                     val bytes = body.toByteArray()
                     it.getOutputStream().write(
                         ("HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\n" +

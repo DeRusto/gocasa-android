@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -62,6 +63,19 @@ internal class DeviceTestSupport {
             Thread.sleep(250)
         }
         return check()
+    }
+
+    fun clickButton(activity: Activity, label: String) {
+        fun button(root: View) = find(root) { it is Button && it.text.toString() == label } as Button?
+        check(waitFor(activity, 10_000) { button(it)?.let { button -> button.isShown && button.isEnabled } == true }) {
+            "Button \"$label\" is unavailable"
+        }
+        instrumentation.runOnMainSync { button(activity.window.decorView)!!.performClick() }
+    }
+
+    fun enterAdminPin(activity: Activity, digits: String = "0042") {
+        digits.forEach { clickButton(activity, it.toString()) }
+        clickButton(activity, "Unlock settings")
     }
 
     fun shownText(root: View, text: String) = find(root) { it is TextView && it.isShown && it.text.toString() == text } != null

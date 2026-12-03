@@ -14,6 +14,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -23,6 +24,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import io.github.derusto.gocasa.display.camerawake.CameraWakeAction
 import io.github.derusto.gocasa.display.camerawake.CameraWakeService
 import io.github.derusto.gocasa.display.camerawake.cameraWakeAction
@@ -31,13 +33,16 @@ import io.github.derusto.gocasa.display.setup.CornerGesture
 import io.github.derusto.gocasa.display.setup.DeviceSetup
 import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
 import io.github.derusto.gocasa.display.setup.SetupActivity
+import io.github.derusto.gocasa.display.setup.dp
 import io.github.derusto.gocasa.display.setup.screenOnLaunch
 import io.github.derusto.gocasa.display.setup.shouldPromptForCamera
+import io.github.derusto.gocasa.display.setup.text
 import io.github.derusto.gocasa.display.update.UpdateBadge
 import io.github.derusto.gocasa.display.update.UpdateChecks
 
 class WallActivity : Activity() {
     private lateinit var settings: WallSettings
+    private lateinit var mode: DisplayMode
     private lateinit var webView: WebView
     private lateinit var blackOverlay: View
     private var page: WallPage? = null
@@ -66,6 +71,32 @@ class WallActivity : Activity() {
         hideSystemBars()
 
         settings = WallSettings(this)
+        mode = settings.displayMode
+        UpdateChecks.startDaily(this)
+        if (mode == DisplayMode.MEMBER) showMember() else showWall(savedInstanceState)
+    }
+
+    private fun showMember() {
+        shownServer = settings.savedServer
+        recovery = ServerRecovery(this, settings, { reached ->
+            shownServer = reached
+            recovery.loaded()
+        }, ::pickServer)
+        val placeholder = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            val pad = dp(24)
+            setPadding(pad, pad, pad, pad)
+            text(size = 28f, top = 0, value = getString(R.string.display_mode_member))
+            text(value = getString(R.string.display_mode_member_pending))
+        }
+        showDisplay(FrameLayout(this).apply {
+            addView(placeholder, FrameLayout.LayoutParams(-1, -1))
+            addView(recovery.cantReachScreen, FrameLayout.LayoutParams(-1, -1))
+        })
+    }
+
+    private fun showWall(savedInstanceState: Bundle?) {
         webView = WebView(this).apply {
             webViewClient = WallWebViewClient()
             setBackgroundColor(Color.BLACK)
@@ -79,18 +110,13 @@ class WallActivity : Activity() {
         }
         recovery = ServerRecovery(this, settings, ::load, ::pickServer)
         updateBadge = UpdateBadge(this)
-        val screen = FrameLayout(this).apply {
+        showDisplay(FrameLayout(this).apply {
             addView(webView, FrameLayout.LayoutParams(-1, -1))
             addView(recovery.cantReachScreen, FrameLayout.LayoutParams(-1, -1))
             addView(updateBadge.view, updateBadge.layoutParams)
             addView(blackOverlay, FrameLayout.LayoutParams(-1, -1))
-        }
-        setContentView(screen)
-        corner = CornerGesture(screen, CORNER_DP * resources.displayMetrics.density) {
-            startActivity(Intent(this, DisplaySettingsActivity::class.java))
-        }
+        })
 
-        UpdateChecks.startDaily(this)
         registerReceiver(screenOn, IntentFilter(Intent.ACTION_SCREEN_ON))
         CameraWakeService.wallListener = onCameraWake
         // A Wall the wake had to create. Not again after a rotation.
@@ -105,6 +131,13 @@ class WallActivity : Activity() {
         webView.loadUrl(server.url)
     }
 
+    private fun showDisplay(screen: View) {
+        setContentView(screen)
+        corner = CornerGesture(screen, CORNER_DP * resources.displayMetrics.density) {
+            startActivity(Intent(this, DisplaySettingsActivity::class.java))
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent) // onResume follows and shows a newly picked server.
@@ -112,15 +145,22 @@ class WallActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        updateBadge.refresh() // Display settings may have checked.
-        reopenIfServerChanged()
-    }
-
-    private fun reopenIfServerChanged() {
+        if (mode != settings.displayMode) {
+            if (settings.displayMode == DisplayMode.MEMBER) CameraWakeService.stop(this)
+            recreate()
+            return
+        }
         // First-run setup until it has finished, then a lost server or Home app reopens that step.
         screenOnLaunch(settings.setupFinished, DeviceSetup.status(this))?.let { return SetupActivity.open(this, it) }
         val server = settings.savedServer ?: return
-        if (server != shownServer) load(server)
+        if (mode == DisplayMode.WALL) {
+            updateBadge.refresh() // Display settings may have checked.
+            if (server != shownServer) load(server)
+        } else if (server != shownServer) {
+            recreate() // The recovery picker saved a different server.
+        } else {
+            recovery.startChecking()
+        }
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -177,6 +217,11 @@ class WallActivity : Activity() {
         updateCameraWake()
     }
 
+    override fun onPause() {
+        if (mode == DisplayMode.MEMBER) recovery.stopChecking()
+        super.onPause()
+    }
+
     override fun onStop() {
         visible = false
         super.onStop()
@@ -205,6 +250,10 @@ class WallActivity : Activity() {
     }
 
     private fun updateCameraWake() {
+        if (settings.displayMode == DisplayMode.MEMBER) {
+            CameraWakeService.stop(this)
+            return
+        }
         val permitted = cameraPermitted()
         when (cameraWakeAction(cameraWake, visible, permitted)) {
             CameraWakeAction.START -> CameraWakeService.start(this)
@@ -227,6 +276,7 @@ class WallActivity : Activity() {
     }
 
     private fun showState(state: WallState) {
+        if (settings.displayMode != DisplayMode.WALL) return
         cameraWake = state.cameraWake
         promptForCameraOnce(state)
         updateCameraWake()
@@ -264,13 +314,15 @@ class WallActivity : Activity() {
     }
 
     override fun onDestroy() {
-        unregisterReceiver(screenOn)
         corner.stop()
-        updateBadge.stop()
-        if (CameraWakeService.wallListener === onCameraWake) CameraWakeService.wallListener = null
         recovery.stop()
-        (webView.parent as FrameLayout).removeView(webView)
-        webView.destroy()
+        if (mode == DisplayMode.WALL) {
+            unregisterReceiver(screenOn)
+            updateBadge.stop()
+            if (CameraWakeService.wallListener === onCameraWake) CameraWakeService.wallListener = null
+            (webView.parent as FrameLayout).removeView(webView)
+            webView.destroy()
+        }
         super.onDestroy()
     }
 

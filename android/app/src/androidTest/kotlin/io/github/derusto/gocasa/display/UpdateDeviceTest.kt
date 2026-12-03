@@ -31,6 +31,7 @@ class UpdateDeviceTest {
 
     @Before
     fun setUp() {
+        settings.displayMode = DisplayMode.WALL
         device.holdHomeRole()
         settings.setupFinished = true
         // Let the launch check (against GitHub) finish first, so it can't overwrite what a test stores.
@@ -41,6 +42,9 @@ class UpdateDeviceTest {
         }
         checked.await(30, TimeUnit.SECONDS)
         settings.latestRelease = null
+        val server = FakeGoCasa(context, "GoCasa Update", "v1.2.0").also { goCasa = it }
+        server.pageScript = """gocasaDisplay.send({type: "state", screen: "awake", cameraWake: false});"""
+        settings.savedServer = SavedServer(null, "http://127.0.0.1:${server.port}/")
     }
 
     @After
@@ -67,6 +71,8 @@ class UpdateDeviceTest {
 
         device.instrumentation.runOnMainSync { badge(wall.window.decorView)!!.performClick() }
         val displaySettings = device.waitForResumed(DisplaySettingsActivity::class.java, 5_000)!!
+        assertTrue(device.waitFor(displaySettings) { device.shownText(it, "Enter an Admin PIN to open Display settings.") })
+        device.enterAdminPin(displaySettings)
         assertTrue(device.waitFor(displaySettings, 5_000) { root ->
             device.shownText(root, "Version 99.0.0 is available. Tap Update to download it, then confirm the install.")
         })
@@ -87,6 +93,7 @@ class UpdateDeviceTest {
     @Test
     fun checkNowReadsGitHubsLatestRelease() {
         val displaySettings = device.launch(DisplaySettingsActivity::class.java)
+        device.enterAdminPin(displaySettings)
         click(displaySettings, "Check now")
         // No stable release yet answers 404: up to date. Once one exists, this build (0.0.0) is older.
         assertTrue("the check finishes", device.waitFor(displaySettings, 20_000) { root ->
@@ -103,6 +110,7 @@ class UpdateDeviceTest {
         assumeTrue("run with: adb shell appops set ${context.packageName} REQUEST_INSTALL_PACKAGES allow", installAllowed())
         settings.latestRelease = LatestRelease("99.0.0", serveApk())
         val displaySettings = device.launch(DisplaySettingsActivity::class.java)
+        device.enterAdminPin(displaySettings)
 
         click(displaySettings, "Update")
         assertTrue("the installer opens", device.waitUntil(30_000) { onTop("packageinstaller") })
@@ -114,23 +122,27 @@ class UpdateDeviceTest {
     }
 
     @Test
-    fun theFirstUpdateAsksToInstallUnknownAppsAndRefusingSaysWhatUpdatingNeeds() {
+    fun installPermissionResultWaitsForUnlockAfterSettingsIsRecreated() {
         assumeFalse("run with: adb shell appops set ${context.packageName} REQUEST_INSTALL_PACKAGES default", installAllowed())
         settings.latestRelease = LatestRelease("99.0.0", "http://127.0.0.1:1/gocasa-display-99.0.0.apk")
         val displaySettings = device.launch(DisplaySettingsActivity::class.java)
+        device.enterAdminPin(displaySettings)
         click(displaySettings, "Update")
         assertTrue("Install unknown apps opens", device.waitUntil(10_000) { onTop("com.android.settings") })
         device.screenshot("install-unknown-apps")
+        device.instrumentation.runOnMainSync { displaySettings.recreate() }
         device.shell("input keyevent KEYCODE_BACK")
-        assertTrue(device.waitFor(displaySettings, 10_000) { root ->
+        assertTrue(device.waitUntil(10_000) {
+            device.resumed()?.let { it is DisplaySettingsActivity && it !== displaySettings } == true
+        })
+        val recreatedSettings = device.resumed()!!
+        device.enterAdminPin(recreatedSettings)
+        assertTrue(device.waitFor(recreatedSettings, 10_000) { root ->
             device.shownText(root, "To update, allow GoCasa Display to \"Install unknown apps\", then tap Update again.")
         })
     }
 
     private fun openWall(): Activity {
-        val server = FakeGoCasa(context, "GoCasa Update", "v1.2.0").also { goCasa = it }
-        server.pageScript = """gocasaDisplay.send({type: "state", screen: "awake", cameraWake: false});"""
-        settings.savedServer = SavedServer(null, "http://127.0.0.1:${server.port}/")
         val wall = device.launch(WallActivity::class.java)
         assertTrue(device.waitFor(wall) { root -> (device.find(root) { it is WebView } as WebView?)?.progress == 100 })
         return wall

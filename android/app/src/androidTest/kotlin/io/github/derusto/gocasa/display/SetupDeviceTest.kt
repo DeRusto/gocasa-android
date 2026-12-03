@@ -39,6 +39,7 @@ class SetupDeviceTest {
 
     @Before
     fun freshInstall() {
+        settings.displayMode = DisplayMode.WALL
         settings.savedServer = null
         settings.setupFinished = false
         settings.cameraPromptShown = false
@@ -165,6 +166,8 @@ class SetupDeviceTest {
 
         hold(x = width - 5f, y = height - 5f, millis = 5_500)
         val displaySettings = device.waitForResumed(DisplaySettingsActivity::class.java, 5_000)!!
+        device.enterAdminPin(displaySettings)
+        assertTrue(device.waitFor(displaySettings) { device.shownText(it, "Display mode") })
         for (text in listOf("Server", "Home app", "Screen off (device admin)", "Camera", "Screen lock", "Wake sensitivity",
             "Night mode black screen", "Version ${BuildConfig.VERSION_NAME}")) {
             assertTrue(text, shown(displaySettings, text))

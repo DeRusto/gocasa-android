@@ -9,6 +9,10 @@ import io.github.derusto.gocasa.display.update.LatestRelease
 internal class WallSettings(context: Context) {
     private val preferences = context.getSharedPreferences("wall", Context.MODE_PRIVATE)
 
+    var displayMode: DisplayMode
+        get() = DisplayMode.fromStoredValue(preferences.getString("displayMode", null))
+        set(value) = preferences.edit().putString("displayMode", value.storedValue).apply()
+
     /** The GoCasa server the Wall opens, or null until one is picked. */
     var savedServer: SavedServer?
         get() = preferences.getString("serverUrl", null)?.let { SavedServer(preferences.getString("serverName", null), it) }

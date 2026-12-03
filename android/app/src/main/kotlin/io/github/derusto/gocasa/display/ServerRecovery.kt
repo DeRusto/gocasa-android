@@ -33,6 +33,13 @@ internal class ServerRecovery(
         resolve = { name -> ServerDiscovery.resolveUrl(activity, name, RESOLVE_TIMEOUT_MS) },
         isHealthy = { url -> HealthCheck.check(url) == HealthCheck.Result.OK },
     )
+    private val retry = Runnable(::attempt)
+    private val probe = object : Runnable {
+        override fun run() {
+            if (!attempting && !showingCantReach) attempt()
+            main.postDelayed(this, RETRY_MS)
+        }
+    }
     private var attempting = false
     private lateinit var retrying: TextView
 
@@ -74,6 +81,14 @@ internal class ServerRecovery(
         }
     }
 
+    /** The native Member display has no WebView to report a load failure. */
+    fun startChecking() {
+        main.removeCallbacks(probe)
+        probe.run()
+    }
+
+    fun stopChecking() = main.removeCallbacks(probe)
+
     fun loaded() = episode.loaded()
 
     fun stop() {
@@ -91,7 +106,7 @@ internal class ServerRecovery(
                 if (activity.isDestroyed) return@post
                 when {
                     reached != null -> reach(saved, reached)
-                    showingCantReach -> main.postDelayed(::attempt, RETRY_MS)
+                    showingCantReach -> main.postDelayed(retry, RETRY_MS)
                     else -> showCantReach()
                 }
             }
@@ -110,8 +125,8 @@ internal class ServerRecovery(
         val saved = settings.savedServer ?: return
         retrying.text = activity.getString(R.string.unreachable_retrying, saved.name ?: saved.url)
         cantReachScreen.visibility = View.VISIBLE
-        main.removeCallbacksAndMessages(null)
-        main.postDelayed(::attempt, RETRY_MS)
+        main.removeCallbacks(retry)
+        main.postDelayed(retry, RETRY_MS)
     }
 
     private companion object {
