@@ -31,6 +31,7 @@ internal class MemberDisplay(
     settings: WallSettings,
     openSettings: () -> Unit,
     pickServer: () -> Unit,
+    private val holdingSettingsCorner: () -> Boolean,
 ) {
     val memberId = settings.memberId
     var server = settings.savedServer
@@ -126,6 +127,8 @@ internal class MemberDisplay(
         reloadNeeded = false
         val web = webView ?: WebView(activity).apply {
             webViewClient = webClient
+            // The text-selection toolbar can cancel a hold over the page.
+            setOnLongClickListener { holdingSettingsCorner() }
             setBackgroundColor(Color.BLACK)
             visibility = View.INVISIBLE
             settings.javaScriptEnabled = true
