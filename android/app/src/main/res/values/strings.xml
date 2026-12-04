@@ -75,7 +75,6 @@
     <string name="member_choose">Choose Member</string>
     <string name="member_choose_another">Choose another Member</string>
     <string name="member_settings_title">Bedtime and Wake time</string>
-    <string name="member_sleep_sound_deferred">Sleep sound settings are saved for a future update.</string>
     <string name="member_next_wake">Wake at %1$s</string>
     <string name="member_good_morning">Good morning!</string>
     <string name="member_wake_continue">Tap to return to your page</string>
@@ -97,6 +96,7 @@
     <string name="member_sleep_white_noise">White noise</string>
     <string name="member_sleep_rain">Rain</string>
     <string name="member_sleep_waves">Waves</string>
+    <string name="member_sleep_sound_playing">Sleep sound playing</string>
     <string name="member_sleep_volume">Sleep sound volume · %1$d%%</string>
     <string name="member_none_selected">Ask an Admin to choose whose Member page to show.</string>
     <string name="member_loading_list">Loading Members…</string>

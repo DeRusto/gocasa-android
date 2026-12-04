@@ -39,7 +39,6 @@ internal class MemberSettingsSection(
         toggle(R.string.member_night_light, saved.nightLight) { nightLight ->
             settings.memberSettings = settings.memberSettings.copy(nightLight = nightLight)
         }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = activity.dp(16) }
-        text(size = 15f, top = 16, value = context.getString(R.string.member_sleep_sound_deferred))
         sleepSound(saved.sleepSound)
         sleepVolume(saved.sleepVolume)
     }

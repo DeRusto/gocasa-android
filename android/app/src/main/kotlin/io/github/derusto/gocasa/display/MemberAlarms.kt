@@ -96,6 +96,8 @@ class MemberAlarmReceiver : BroadcastReceiver() {
         val alarmAt = intent.getLongExtra(MemberAlarms.AT, Long.MIN_VALUE)
         val deliveredWake = if (intent.action == MemberAlarms.WAKE) Instant.ofEpochMilli(alarmAt) else null
         MemberAlarms.schedule(context, settings, deliveredWake)
+        // Bedtime, Wake time, a restart or a clock change: start or stop the sleep sound to match.
+        MemberSleepSoundService.sync(context)
         val refreshVisible = MemberAlarms.refreshVisible
         refreshVisible?.invoke()
 

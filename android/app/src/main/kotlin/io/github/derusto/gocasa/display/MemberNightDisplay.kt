@@ -144,6 +144,8 @@ internal class MemberNightDisplay(
         }
         state = current
         nightLight = lightEnabled
+        // Covers the page's Bedtime button, ending the night early and transitions seen here first.
+        MemberSleepSoundService.sync(activity)
         activity.volumeControlStream = if (ringing) AudioManager.STREAM_ALARM
             else AudioManager.USE_DEFAULT_STREAM_TYPE
 
