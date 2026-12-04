@@ -75,7 +75,12 @@
     <string name="member_choose">Choose Member</string>
     <string name="member_choose_another">Choose another Member</string>
     <string name="member_settings_title">Bedtime and Wake time</string>
-    <string name="member_settings_deferred">These settings are saved on this device for a future update.</string>
+    <string name="member_sounds_deferred">Alarm and sleep sound settings are saved for a future update.</string>
+    <string name="member_next_wake">Wake at %1$s</string>
+    <string name="member_good_morning">Good morning!</string>
+    <string name="member_wake_continue">Tap to return to your page</string>
+    <string name="member_end_night">End Night screen</string>
+    <string name="member_end_night_pin">Enter an Admin PIN to end the Night screen early.</string>
     <string name="member_weekdays">Weekdays</string>
     <string name="member_weekends">Weekends</string>
     <string name="member_bedtime">Bedtime</string>

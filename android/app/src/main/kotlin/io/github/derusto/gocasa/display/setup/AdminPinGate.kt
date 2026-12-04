@@ -20,6 +20,9 @@ internal class AdminPinGate(
     private val api: GoCasaApi?,
     private val onVerified: () -> Unit,
     onClose: () -> Unit,
+    title: Int = R.string.settings_title,
+    prompt: Int = R.string.admin_pin_prompt,
+    submitLabel: Int = R.string.admin_pin_submit,
 ) {
     private val worker = Executors.newSingleThreadExecutor()
     private val pin = StringBuilder()
@@ -32,8 +35,8 @@ internal class AdminPinGate(
     }
     val view = ScrollView(context).apply { addView(content) }
     private val status = content.run {
-        text(size = 28f, top = 0, value = context.getString(R.string.settings_title))
-        text(value = context.getString(R.string.admin_pin_prompt))
+        text(size = 28f, top = 0, value = context.getString(title))
+        text(value = context.getString(prompt))
         text(size = 16f).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
     }
     private val retry = content.button(R.string.admin_pin_retry) { loadAdmins() }
@@ -76,7 +79,7 @@ internal class AdminPinGate(
                 keys += button
             }
         }
-        submit = form.button(R.string.admin_pin_submit) { verify() }
+        submit = form.button(submitLabel) { verify() }
         content.button(R.string.settings_back_to_display, onClose)
         loadAdmins()
         renderInput()

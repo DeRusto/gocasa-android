@@ -13,6 +13,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import java.io.File
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 
 /** Launching, waiting, finding views and screenshots, shared by the device tests. */
 internal class DeviceTestSupport {
@@ -97,11 +99,25 @@ internal class DeviceTestSupport {
     }
 
     /** Saved for the proof: `adb pull /sdcard/Android/data/<package>/files/`. */
-    fun screenshot(name: String) {
+    fun screenshot(name: String, expectedBackground: Int? = null) {
         instrumentation.waitForIdleSync()
-        val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
+        var bitmap = instrumentation.uiAutomation.takeScreenshot()
+        if (expectedBackground != null) {
+            check(waitUntil(5_000) {
+                bitmap = instrumentation.uiAutomation.takeScreenshot()
+                bitmap?.let { it.getPixel(it.width / 8, it.height / 8) == expectedBackground } == true
+            }) { "The expected background did not reach the display compositor" }
+        }
+        val capture = bitmap ?: return
         File(context.getExternalFilesDir(null), "$name.png").outputStream().use {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            capture.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
+}
+
+/** A fixture that shows the Member page at any hour the device tests run. */
+internal fun daytimeSchedule(now: LocalTime = LocalTime.now()): MemberSettings {
+    val minute = now.truncatedTo(ChronoUnit.MINUTES)
+    val day = MemberSchedule(bedtime = minute.plusHours(4), wakeTime = minute.minusHours(2))
+    return MemberSettings(weekday = day, weekend = day)
 }

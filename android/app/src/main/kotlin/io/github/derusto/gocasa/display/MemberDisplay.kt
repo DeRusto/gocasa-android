@@ -31,6 +31,8 @@ internal class MemberDisplay(
     settings: WallSettings,
     openSettings: () -> Unit,
     pickServer: () -> Unit,
+    onOutageChanged: (Boolean) -> Unit,
+    private val onBedtime: () -> Unit,
     private val holdingSettingsCorner: () -> Boolean,
 ) {
     val memberId = settings.memberId
@@ -44,7 +46,10 @@ internal class MemberDisplay(
     private var active = false
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
-    private val recovery = ServerRecovery(activity, settings, ::serverReached, pickServer) { committed || retained }
+    private val recovery = ServerRecovery(
+        activity, settings, ::serverReached, pickServer,
+        hasMemberPage = { committed || retained }, onMemberOutageChanged = onOutageChanged,
+    )
     private val snapshot = ImageView(activity).apply {
         visibility = View.GONE
         scaleType = ImageView.ScaleType.FIT_XY
@@ -134,7 +139,10 @@ internal class MemberDisplay(
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             WallBridge.originOf(Uri.parse(reached.url))?.let { origin ->
-                WallBridge.install(this, origin)
+                val page = this
+                WallBridge.install(page, origin, onBedtime = {
+                    if (active && committed && webView === page && Uri.parse(page.url.orEmpty()).path == Uri.parse(reached.url).path + "members/" + id) onBedtime()
+                })
             }
             view.addView(this, 0, FrameLayout.LayoutParams(-1, -1))
             webView = this
