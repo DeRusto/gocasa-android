@@ -7,6 +7,8 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.PowerManager
 import android.util.Log
+import android.view.View
+import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.derusto.gocasa.display.server.SavedServer
 import java.time.Instant
@@ -114,6 +116,35 @@ class MemberSleepSoundDeviceTest {
     }
 
     @Test
+    fun keepsPlayingWhenTheWebViewItselfPlaysAudibleMedia() {
+        startNight(SleepSound.WHITE_NOISE)
+        val display = device.launch(WallActivity::class.java)
+        assertTrue(device.waitUntil(10_000, ::sleepPlaying))
+        assertEquals(1, mediaPlayers())
+        assertTrue(device.waitFor(display) { webView(it)?.url?.endsWith("/members/3") == true })
+
+        // A real audible page, so Chromium itself takes audio focus; only the gesture rule is lifted.
+        // Played again until it plays, since the page may still be loading on the first try.
+        val audible = device.waitUntil(20_000) {
+            device.instrumentation.runOnMainSync {
+                webView(display.window.decorView)?.apply {
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    evaluateJavascript(QUIET_PAGE_TONE, null)
+                }
+            }
+            device.waitUntil(3_000, ::pagePlaying)
+        }
+        assertTrue("The page must become audible: ${audio.activePlaybackConfigurations}", audible)
+        assertTrue("Chromium must hold persistent audio focus for the page", device.waitUntil(5_000, ::pageHoldsFocus))
+        Log.i(HARDWARE_CHECK, "Focus stack: ${focusStack().trim()}")
+        assertFalse(
+            "Page audio focus must not stop the sleep sound",
+            device.waitUntil(10_000) { !sleepPlaying() || !pagePlaying() },
+        )
+        Log.i(HARDWARE_CHECK, "White noise kept playing for 10 s beside audible WebView media holding audio focus")
+    }
+
+    @Test
     fun settingChangesSwapOrReleaseTheSound() {
         startNight(SleepSound.WHITE_NOISE)
         device.launch(WallActivity::class.java)
@@ -213,10 +244,50 @@ class MemberSleepSoundDeviceTest {
 
     private fun sleepPlaying() = mediaPlayers() > 0
 
+    /** Chromium plays page media on USAGE_MEDIA without a content type; the sleep sound says MUSIC. */
+    private fun pagePlaying() = audio.activePlaybackConfigurations.any {
+        it.audioAttributes.usage == AudioAttributes.USAGE_MEDIA &&
+            it.audioAttributes.contentType == AudioAttributes.CONTENT_TYPE_UNKNOWN
+    }
+
+    private fun webView(root: View) = device.find(root) { it is WebView } as WebView?
+
+    /**
+     * Chromium's own focus request holds the top of the stack with persistent GAIN. Reads AOSP 11's
+     * `dumpsys audio` focus section: entries until the next blank line, the last on top.
+     */
+    private fun pageHoldsFocus() = focusStack().lines().lastOrNull { "source:" in it }?.let {
+        "pack: ${context.packageName}" in it && "AudioFocusDelegate" in it && "gain: GAIN --" in it
+    } == true
+
+    private fun focusStack() = device.shell("dumpsys audio")
+        .substringAfter("Audio Focus stack entries").substringBefore("\n\n")
+
     private fun alarmPlaying() =
         audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
 
     private companion object {
         const val HARDWARE_CHECK = "GA19Hardware"
+
+        /**
+         * A 440 Hz tone at low volume, looped from a WAV blob the page builds itself. Ten seconds
+         * long: Chromium asks only for transient focus for media under five seconds.
+         */
+        const val QUIET_PAGE_TONE = """
+            (window.quietTone || (window.quietTone = (() => {
+              const rate = 8000, samples = new Int16Array(rate * 10);
+              for (let i = 0; i < samples.length; i++) samples[i] = Math.sin(2 * Math.PI * 440 * i / rate) * 3000;
+              const header = new DataView(new ArrayBuffer(44));
+              const text = (at, value) => [...value].forEach((c, i) => header.setUint8(at + i, c.charCodeAt(0)));
+              text(0, "RIFF"); header.setUint32(4, 36 + samples.byteLength, true); text(8, "WAVEfmt ");
+              header.setUint32(16, 16, true); header.setUint16(20, 1, true); header.setUint16(22, 1, true);
+              header.setUint32(24, rate, true); header.setUint32(28, rate * 2, true);
+              header.setUint16(32, 2, true); header.setUint16(34, 16, true);
+              text(36, "data"); header.setUint32(40, samples.byteLength, true);
+              const audio = new Audio(URL.createObjectURL(new Blob([header, samples], { type: "audio/wav" })));
+              audio.loop = true; audio.volume = 0.2;
+              return audio;
+            })())).play()
+        """
     }
 }

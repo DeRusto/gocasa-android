@@ -2,7 +2,7 @@
 
 The Display app for [GoCasa](https://github.com/DeRusto/goCasa): it turns a LineageOS tablet or a Chromebook into a Wall display. It comes as two builds:
 
-- **APK build** (`android/`): an Android app, sideloaded on Android devices.
+- **APK build** (`android/`): an Android app, sideloaded on Android devices. Its [release README](android/README.md) covers the Member display on an Echo Show, including the mic-mute button.
 - **Extension build** (`extension/`): an MV3 Chrome extension, installed with Load unpacked, for Chromebooks.
 
 Not finished yet: see [Spec: Display app v1](https://github.com/DeRusto/gocasa-android/issues/22).
