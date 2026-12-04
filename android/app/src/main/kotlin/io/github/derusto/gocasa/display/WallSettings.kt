@@ -55,9 +55,7 @@ internal class WallSettings(private val context: Context) {
         set(value) {
             val previous = memberSettings
             preferences.edit().putString("memberSettings", value.encode()).apply()
-            if (previous.weekday.bedtime != value.weekday.bedtime || previous.weekday.wakeTime != value.weekday.wakeTime ||
-                previous.weekend.bedtime != value.weekend.bedtime || previous.weekend.wakeTime != value.weekend.wakeTime
-            ) {
+            if (previous.weekday != value.weekday || previous.weekend != value.weekend) {
                 MemberAlarms.schedule(context, this)
             }
         }
@@ -93,11 +91,32 @@ internal class WallSettings(private val context: Context) {
         preferences.edit().putLong("dismissedWakeAt", startedAt.toEpochMilli()).apply()
     }
 
+    fun wakeAlarmApplies(at: Instant, now: Instant): Boolean {
+        if (displayMode != DisplayMode.MEMBER) return false
+        val state = resolveMemberNight(now)
+        if (state.screen != MemberScreen.WAKE || state.startedAt != at) return false
+        val schedule = MemberNightSchedule(memberSettings, ZoneId.systemDefault())
+        return schedule.wakeAlarmEnabled(at)
+    }
+
+    fun claimWakeAlarm(at: Instant): Boolean {
+        if (timestamp("lastWakeAlarm") == at) return false
+        preferences.edit().putLong("lastWakeAlarm", at.toEpochMilli()).apply()
+        return true
+    }
+
     var lockedNightAt: Instant?
         get() = timestamp("lockedNightAt")
         set(value) = preferences.edit().apply {
             if (value == null) remove("lockedNightAt") else putLong("lockedNightAt", value.toEpochMilli())
         }.apply()
+
+    var registeredMemberWakes: Set<Instant>
+        get() = preferences.getStringSet("registeredMemberWakes", emptySet()).orEmpty()
+            .mapNotNullTo(mutableSetOf()) { it.toLongOrNull()?.let(Instant::ofEpochMilli) }
+        set(value) = preferences.edit().putStringSet(
+            "registeredMemberWakes", value.mapTo(mutableSetOf()) { it.toEpochMilli().toString() },
+        ).apply()
 
     var realOff: Boolean
         get() = preferences.getBoolean("realOff", true)
