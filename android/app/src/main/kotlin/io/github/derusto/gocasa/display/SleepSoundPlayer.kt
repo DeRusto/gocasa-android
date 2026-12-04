@@ -31,6 +31,13 @@ internal class SleepSoundPlayer(private val open: (SleepSound, Float) -> SleepSo
         return true
     }
 
+    /** An output reported it stopped. Returns false, changing nothing, if it was already replaced or released. */
+    fun failed(failed: SleepSoundOutput): Boolean {
+        if (failed !== output) return false
+        release()
+        return true
+    }
+
     fun release() {
         output?.release()
         output = null

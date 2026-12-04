@@ -59,4 +59,15 @@ class SleepSoundPlayerTest {
         assertTrue(player.play(SleepSoundPlan(SleepSound.WAVES, 0.2f, wake)))
         assertEquals(1, opened.size)
     }
+
+    @Test
+    fun aLateFailureOfAReplacedOutputLeavesTheNewOneAlone() {
+        player.play(SleepSoundPlan(SleepSound.RAIN, 0.2f, wake))
+        val old = opened[0]
+        player.play(SleepSoundPlan(SleepSound.WAVES, 0.2f, wake))
+        assertFalse(player.failed(old))
+        assertFalse(opened[1].released)
+        assertTrue(player.failed(opened[1]))
+        assertTrue(opened[1].released)
+    }
 }

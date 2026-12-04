@@ -14,7 +14,7 @@ import android.util.Log
 internal class AudioTrackSleepSound(
     sound: SleepSound,
     gain: Float,
-    private val onFailed: () -> Unit,
+    private val onFailed: (SleepSoundOutput) -> Unit,
 ) : SleepSoundOutput {
     @Volatile private var target = gain
     @Volatile private var releasing = false
@@ -95,7 +95,7 @@ internal class AudioTrackSleepSound(
             }
             track.release()
         }
-        if (failed && !releasing) onFailed()
+        if (failed && !releasing) onFailed(this)
     }
 
     private companion object {

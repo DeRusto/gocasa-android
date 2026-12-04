@@ -25,7 +25,7 @@ class MemberSleepSoundService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val nextCheck = Runnable { reconcile() }
     private val player = SleepSoundPlayer { sound, gain ->
-        AudioTrackSleepSound(sound, gain, onFailed = { main.post(::retryLater) })
+        AudioTrackSleepSound(sound, gain, onFailed = { output -> main.post { onOutputFailed(output) } })
     }
     private var wakeLock: PowerManager.WakeLock? = null
     private var promoted = false
@@ -75,8 +75,12 @@ class MemberSleepSoundService : Service() {
     }
 
     /** The track failed or couldn't open, say while audioserver restarts: stay in the foreground and try again. */
+    private fun onOutputFailed(output: SleepSoundOutput) {
+        // Ignore a late report from a track already replaced, or from a destroyed service.
+        if (!finishing && player.failed(output)) retryLater()
+    }
+
     private fun retryLater() {
-        if (finishing) return
         Log.w(TAG, "Sleep sound failed; retrying in ${RETRY_MS / 1000} s")
         player.release()
         main.removeCallbacks(nextCheck)
@@ -116,6 +120,7 @@ class MemberSleepSoundService : Service() {
     }
 
     override fun onDestroy() {
+        finishing = true
         release()
         if (current === this) current = null
         stopForeground(STOP_FOREGROUND_REMOVE)
