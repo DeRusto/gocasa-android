@@ -138,7 +138,10 @@ class DisplaySettingsDeviceTest {
         device.instrumentation.runOnMainSync {
             val spinner = device.find(screen.window.decorView) { it is Spinner } as Spinner
             spinner.setSelection(SleepSound.RAIN.ordinal)
-            val volume = device.find(screen.window.decorView) { it is SeekBar } as SeekBar
+            val label = device.find(screen.window.decorView) {
+                it is TextView && it.text.toString().startsWith("Sleep sound volume")
+            } as TextView
+            val volume = screen.findViewById<SeekBar>(label.labelFor)
             val arguments = Bundle().apply {
                 putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 73f)
             }

@@ -133,9 +133,9 @@ internal class MemberNightDisplay(
         if (!active || settings.displayMode != DisplayMode.MEMBER) return
         main.removeCallbacks(refresh)
         val now = Instant.ofEpochMilli(System.currentTimeMillis())
-        val scheduled = settings.resolveMemberNight(now)
-        val ringing = MemberAlarmService.ringingAt?.takeIf { settings.wakeAlarmApplies(it, now) }
-        val current = if (ringing == null) scheduled else scheduled.copy(screen = MemberScreen.WAKE, startedAt = ringing)
+        val current = settings.resolveMemberNight(now)
+        val ringing = current.screen == MemberScreen.WAKE && MemberAlarmService.ringingAt == current.startedAt
+        if (!ringing) MemberAlarmService.stopIfDisabled(activity, settings)
         val changed = current.screen != state?.screen || current.startedAt != state?.startedAt
         val lightEnabled = settings.memberSettings.nightLight
         if (changed || lightEnabled != nightLight) {
@@ -144,7 +144,7 @@ internal class MemberNightDisplay(
         }
         state = current
         nightLight = lightEnabled
-        activity.volumeControlStream = if (ringing != null) AudioManager.STREAM_ALARM
+        activity.volumeControlStream = if (ringing) AudioManager.STREAM_ALARM
             else AudioManager.USE_DEFAULT_STREAM_TYPE
 
         val isNight = current.screen == MemberScreen.NIGHT
@@ -170,7 +170,7 @@ internal class MemberNightDisplay(
                 idleDim.setBrightness(1f)
                 night.shown(false)
                 actions.shown(false)
-                wakeHint.setText(if (ringing == null) R.string.member_wake_continue else R.string.member_alarm_stop)
+                wakeHint.setText(if (ringing) R.string.member_alarm_stop else R.string.member_wake_continue)
                 morning.shown(true)
                 cover.setBackgroundColor(WAKE_BACKGROUND)
             }

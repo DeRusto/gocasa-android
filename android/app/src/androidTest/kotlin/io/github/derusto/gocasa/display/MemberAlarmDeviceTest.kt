@@ -9,6 +9,8 @@ import android.media.AudioManager
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.View
+import android.widget.TextView
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.DeviceSetup
 import org.junit.After
@@ -80,6 +82,7 @@ class MemberAlarmDeviceTest {
         tapCenter(display)
         assertTrue(device.waitUntil(5_000) { !alarmPlaying() })
         assertTrue(device.waitFor(display) { !device.shownText(it, "Good morning!") })
+        assertFalse("Playback cannot restart after a tap", device.waitUntil(2_000, ::alarmPlaying))
         assertTrue(alarms.nextAlarmClock.triggerTime > wake)
         Log.i(HARDWARE_CHECK, "Tap stopped playback and dismissed Wake; the next alarm clock is tomorrow")
     }
@@ -124,6 +127,58 @@ class MemberAlarmDeviceTest {
     }
 
     @Test
+    fun replacingTomorrowKeepsTheDueAlarmUntilAndroidDeliversIt() {
+        val display = device.launch(WallActivity::class.java)
+        val wake = scheduleWake(alarm = true)
+        val original = alarms.nextAlarmClock
+        val delivery = wake + 10_000
+        val pending = wakeOperation(wake)
+        // Model a due alarm Android has yet to dispatch. Keep the original PendingIntent.
+        alarms.setAlarmClock(AlarmManager.AlarmClockInfo(delivery, original.showIntent), pending)
+        assertTrue(device.waitUntil(95_000) { System.currentTimeMillis() >= wake })
+        device.instrumentation.runOnMainSync { MemberAlarms.schedule(context, settings) }
+        assertEquals(delivery, alarms.nextAlarmClock.triggerTime)
+        assertTrue(device.waitFor(display, 15_000) { device.shownText(it, "Tap to stop alarm") })
+        assertTrue(alarmPlaying())
+        tapCenter(display)
+        assertTrue(device.waitUntil(5_000) { !alarmPlaying() })
+    }
+
+    @Test
+    fun tappingDuringServiceStartupDismissesWakeBeforeSoundCanStart() {
+        val wake = Instant.now().truncatedTo(ChronoUnit.MINUTES).minusSeconds(60)
+        val current = schedule(wake.atZone(ZoneId.systemDefault()).toLocalTime(), alarm = true)
+        save(MemberSettings(current, current))
+        val display = device.launch(WallActivity::class.java)
+        device.instrumentation.runOnMainSync {
+            // Keep delivery and tap in the same main-thread turn so the service is still queued.
+            receiveWake(wake)
+            val title = checkNotNull(device.find(display.window.decorView) {
+                it is TextView && it.isShown && it.text.toString() == "Good morning!"
+            })
+            val cover = generateSequence(title) { it.parent as? View }.first { it.isClickable }
+            assertTrue(cover.performClick())
+        }
+        assertFalse("Dismissal before service promotion must prevent playback", device.waitUntil(2_000, ::alarmPlaying))
+        assertTrue(device.waitFor(display) { !device.shownText(it, "Good morning!") })
+    }
+
+    @Test
+    fun aBedtimeEditThatStartsNightStopsTheAlarm() {
+        val wake = Instant.now().truncatedTo(ChronoUnit.MINUTES).minusSeconds(120)
+        val zone = ZoneId.systemDefault()
+        val current = schedule(wake.atZone(zone).toLocalTime(), alarm = true)
+        save(MemberSettings(current, current))
+        val display = device.launch(WallActivity::class.java)
+        deliverWake(wake)
+        assertTrue(device.waitFor(display) { device.shownText(it, "Tap to stop alarm") })
+        val changed = current.copy(bedtime = wake.plusSeconds(60).atZone(zone).toLocalTime())
+        save(MemberSettings(changed, changed))
+        assertTrue(device.waitUntil(5_000) { !alarmPlaying() })
+        assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
+    }
+
+    @Test
     fun alarmStopsAfterFiveMinutesAndWakeScreenCanStillBeDismissed() {
         val canLock = DeviceSetup.isDeviceAdmin(context)
         val wake = scheduleWake(alarm = true, nightLight = !canLock)
@@ -136,10 +191,13 @@ class MemberAlarmDeviceTest {
         assertTrue(device.waitFor(display) { device.shownText(it, "Tap to stop alarm") })
         assertTrue(power.isInteractive)
         Log.i(HARDWARE_CHECK, "Scheduled Wake began playback and lit the screen (device-admin lock tested: $canLock)")
-        assertTrue("Alarm should stop without a tap", device.waitUntil(310_000) { !alarmPlaying() })
+        // Android briefly marks the PCM player inactive as it wraps each chime.
+        assertTrue("Alarm should stop without a tap", device.waitFor(display, 310_000) {
+            device.shownText(it, "Tap to return to your page")
+        })
         val elapsed = SystemClock.elapsedRealtime() - started
         assertTrue("Alarm duration was ${elapsed}ms", elapsed in 295_000..310_000)
-        assertTrue(device.waitFor(display) { device.shownText(it, "Tap to return to your page") })
+        assertFalse("Audio should stay stopped after timeout", device.waitUntil(2_000, ::alarmPlaying))
         assertTrue(alarms.nextAlarmClock.triggerTime > wake)
         device.screenshot("ga18-after-timeout", expectedBackground = 0xFF226345.toInt())
         Log.i(HARDWARE_CHECK, "Playback stopped on its own after ${elapsed}ms; green Wake stayed visible")
@@ -159,11 +217,7 @@ class MemberAlarmDeviceTest {
                 )
                 settings.memberSettings = times
                 val registered = alarms.nextAlarmClock.triggerTime
-                val wakeAlarm = PendingIntent.getBroadcast(
-                    context, 0, Intent(context, MemberAlarmReceiver::class.java).setAction(MemberAlarms.WAKE),
-                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-                )
-                alarms.cancel(checkNotNull(wakeAlarm))
+                alarms.cancel(wakeOperation(registered))
                 assertNotEquals(registered, alarms.nextAlarmClock?.triggerTime)
 
                 val receiver = MemberAlarmReceiver()
@@ -177,7 +231,7 @@ class MemberAlarmDeviceTest {
                 assertNotEquals(registered, moved)
                 assertEquals(moved, alarms.nextAlarmClock.triggerTime)
 
-                alarms.cancel(wakeAlarm)
+                alarms.cancel(wakeOperation(moved))
                 receiver.onReceive(context, Intent(Intent.ACTION_TIME_CHANGED))
                 assertEquals(moved, alarms.nextAlarmClock.triggerTime)
                 settings.displayMode = DisplayMode.WALL
@@ -217,10 +271,14 @@ class MemberAlarmDeviceTest {
     }
 
     private fun deliverWake(at: Instant) {
-        device.instrumentation.runOnMainSync {
-            MemberAlarmReceiver().onReceive(context, Intent(MemberAlarms.WAKE).putExtra(MemberAlarms.AT, at.toEpochMilli()))
-        }
+        device.instrumentation.runOnMainSync { receiveWake(at) }
     }
+
+    private fun receiveWake(at: Instant) =
+        MemberAlarmReceiver().onReceive(context, Intent(MemberAlarms.WAKE).putExtra(MemberAlarms.AT, at.toEpochMilli()))
+
+    private fun wakeOperation(at: Long): PendingIntent =
+        checkNotNull(MemberAlarms.wakeOperation(context, Instant.ofEpochMilli(at), PendingIntent.FLAG_NO_CREATE))
 
     private fun alarmPlaying(): Boolean =
         audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }

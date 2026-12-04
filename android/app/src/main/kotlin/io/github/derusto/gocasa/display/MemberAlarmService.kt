@@ -138,6 +138,9 @@ class MemberAlarmService : Service() {
         }
 
         fun stop(context: Context) {
+            // A queued start must reach startForeground, then check whether Wake was
+            // dismissed. Android treats stopping it before promotion as a crash.
+            if (ringingAt == null) return
             context.stopService(Intent(context, MemberAlarmService::class.java))
         }
 

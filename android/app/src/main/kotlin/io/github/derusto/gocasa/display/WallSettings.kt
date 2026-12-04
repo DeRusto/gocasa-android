@@ -92,9 +92,11 @@ internal class WallSettings(private val context: Context) {
     }
 
     fun wakeAlarmApplies(at: Instant, now: Instant): Boolean {
-        if (displayMode != DisplayMode.MEMBER || timestamp("dismissedWakeAt") == at) return false
+        if (displayMode != DisplayMode.MEMBER) return false
+        val state = resolveMemberNight(now)
+        if (state.screen != MemberScreen.WAKE || state.startedAt != at) return false
         val schedule = MemberNightSchedule(memberSettings, ZoneId.systemDefault())
-        return schedule.latest(now, MemberScreen.WAKE) == at && schedule.wakeAlarmEnabled(at)
+        return schedule.wakeAlarmEnabled(at)
     }
 
     fun claimWakeAlarm(at: Instant): Boolean {
@@ -108,6 +110,13 @@ internal class WallSettings(private val context: Context) {
         set(value) = preferences.edit().apply {
             if (value == null) remove("lockedNightAt") else putLong("lockedNightAt", value.toEpochMilli())
         }.apply()
+
+    var registeredMemberWakes: Set<Instant>
+        get() = preferences.getStringSet("registeredMemberWakes", emptySet()).orEmpty()
+            .mapNotNullTo(mutableSetOf()) { it.toLongOrNull()?.let(Instant::ofEpochMilli) }
+        set(value) = preferences.edit().putStringSet(
+            "registeredMemberWakes", value.mapTo(mutableSetOf()) { it.toEpochMilli().toString() },
+        ).apply()
 
     var realOff: Boolean
         get() = preferences.getBoolean("realOff", true)

@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import java.time.Instant
@@ -18,23 +19,49 @@ internal object MemberAlarms {
     // Only set while the Member display is resumed. Receivers and activities run on the main thread.
     var refreshVisible: (() -> Unit)? = null
 
-    fun schedule(context: Context, settings: WallSettings) {
+    fun schedule(context: Context, settings: WallSettings, deliveredWake: Instant? = null) {
         MemberAlarmService.stopIfDisabled(context, settings)
         val manager = context.getSystemService(AlarmManager::class.java)
+        val registeredWakes = settings.registeredMemberWakes
+        if (registeredWakes.isEmpty()) {
+            // Before the alarm tone was added, all Wake deliveries shared one PendingIntent.
+            operation(context, WAKE, PendingIntent.FLAG_NO_CREATE)?.let(manager::cancel)
+        }
         if (settings.displayMode != DisplayMode.MEMBER) {
-            for (action in listOf(BEDTIME, WAKE)) {
-                operation(context, action, PendingIntent.FLAG_NO_CREATE)?.let(manager::cancel)
-            }
+            operation(context, BEDTIME, PendingIntent.FLAG_NO_CREATE)?.let(manager::cancel)
+            registeredWakes.forEach { wakeOperation(context, it, PendingIntent.FLAG_NO_CREATE)?.let(manager::cancel) }
+            settings.registeredMemberWakes = emptySet()
             return
         }
 
         val now = Instant.now()
         val schedule = MemberNightSchedule(settings.memberSettings, ZoneId.systemDefault())
         val bedtime = schedule.next(now, MemberScreen.NIGHT).toEpochMilli()
-        val wake = schedule.next(now, MemberScreen.WAKE).toEpochMilli()
+        val nextWake = schedule.next(now, MemberScreen.WAKE)
+        val wake = nextWake.toEpochMilli()
         val bedtimeAlarm = checkNotNull(operation(context, BEDTIME, PendingIntent.FLAG_UPDATE_CURRENT, bedtime))
-        val wakeAlarm = checkNotNull(operation(context, WAKE, PendingIntent.FLAG_UPDATE_CURRENT, wake))
+        val wakeAlarm = checkNotNull(wakeOperation(context, nextWake))
 
+        // Rescheduling can run just as a Wake becomes due. Keep that delivery intact
+        // until Android sends it, while allowing the following Wake to be registered.
+        val dueWake = schedule.latest(now, MemberScreen.WAKE).takeIf {
+            it in registeredWakes && it != deliveredWake && now < it.plusMillis(MemberAlarmService.DURATION_MS)
+        }
+        val keep = setOfNotNull(dueWake, nextWake)
+        (registeredWakes - keep).forEach { wakeOperation(context, it, PendingIntent.FLAG_NO_CREATE)?.let(manager::cancel) }
+        settings.registeredMemberWakes = keep
+
+        scheduleTransitions(context, manager, wake, wakeAlarm, bedtime, bedtimeAlarm)
+    }
+
+    private fun scheduleTransitions(
+        context: Context,
+        manager: AlarmManager,
+        wake: Long,
+        wakeAlarm: PendingIntent,
+        bedtime: Long,
+        bedtimeAlarm: PendingIntent,
+    ) {
         if (Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()) {
             try {
                 val showDisplay = PendingIntent.getActivity(
@@ -57,6 +84,15 @@ internal object MemberAlarms {
                 if (at != null) putExtra(AT, at)
             }, flags or PendingIntent.FLAG_IMMUTABLE,
         )
+
+    fun wakeOperation(context: Context, at: Instant, flags: Int = 0): PendingIntent? =
+        PendingIntent.getBroadcast(
+            context, 0, Intent(context, MemberAlarmReceiver::class.java).setAction(WAKE).apply {
+                data = Uri.fromParts("member-wake", at.toEpochMilli().toString(), null)
+                putExtra(AT, at.toEpochMilli())
+            }, flags or PendingIntent.FLAG_IMMUTABLE,
+        )
+
 }
 
 class MemberAlarmReceiver : BroadcastReceiver() {
@@ -66,7 +102,9 @@ class MemberAlarmReceiver : BroadcastReceiver() {
         val now = Instant.ofEpochMilli(System.currentTimeMillis())
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) settings.lockedNightAt = null
         val wasLocked = settings.lockedNightAt != null
-        MemberAlarms.schedule(context, settings)
+        val alarmAt = intent.getLongExtra(MemberAlarms.AT, Long.MIN_VALUE)
+        val deliveredWake = if (intent.action == MemberAlarms.WAKE) Instant.ofEpochMilli(alarmAt) else null
+        MemberAlarms.schedule(context, settings, deliveredWake)
         val refreshVisible = MemberAlarms.refreshVisible
         refreshVisible?.invoke()
 
@@ -83,13 +121,11 @@ class MemberAlarmReceiver : BroadcastReceiver() {
             if (!lightScreen || !wasLocked && state.screen != MemberScreen.WAKE) return
         } else {
             val schedule = MemberNightSchedule(settings.memberSettings, ZoneId.systemDefault())
-            val alarmAt = intent.getLongExtra(MemberAlarms.AT, Long.MIN_VALUE)
             if (state.screen != expectedScreen || schedule.latest(now, expectedScreen).toEpochMilli() != alarmAt) return
-            if (expectedScreen == MemberScreen.WAKE) {
-                val wake = Instant.ofEpochMilli(alarmAt)
-                if (settings.wakeAlarmApplies(wake, now) && now < wake.plusMillis(MemberAlarmService.DURATION_MS)) {
-                    MemberAlarmService.start(context, alarmAt)
-                }
+            if (deliveredWake != null && settings.wakeAlarmApplies(deliveredWake, now) &&
+                now < deliveredWake.plusMillis(MemberAlarmService.DURATION_MS)
+            ) {
+                MemberAlarmService.start(context, alarmAt)
             }
         }
 
