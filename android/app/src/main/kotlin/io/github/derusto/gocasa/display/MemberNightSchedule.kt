@@ -17,11 +17,15 @@ internal data class MemberNightState(
 
 /** Each time belongs to the local date on which it occurs, even across a weekend or DST change. */
 internal class MemberNightSchedule(private val settings: MemberSettings, private val zone: ZoneId) {
+    private fun scheduleFor(date: LocalDate) = when (date.dayOfWeek) {
+        DayOfWeek.SATURDAY, DayOfWeek.SUNDAY -> settings.weekend
+        else -> settings.weekday
+    }
+
+    fun wakeAlarmEnabled(at: Instant) = scheduleFor(at.atZone(zone).toLocalDate()).alarm
+
     private fun transition(date: LocalDate, screen: MemberScreen): Instant {
-        val schedule = when (date.dayOfWeek) {
-            DayOfWeek.SATURDAY, DayOfWeek.SUNDAY -> settings.weekend
-            else -> settings.weekday
-        }
+        val schedule = scheduleFor(date)
         val time = if (screen == MemberScreen.NIGHT) schedule.bedtime else schedule.wakeTime
         val local = date.atTime(time)
         // Times skipped by a spring-forward transition run at the first valid instant.

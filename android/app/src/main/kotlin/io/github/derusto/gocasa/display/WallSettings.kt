@@ -55,9 +55,7 @@ internal class WallSettings(private val context: Context) {
         set(value) {
             val previous = memberSettings
             preferences.edit().putString("memberSettings", value.encode()).apply()
-            if (previous.weekday.bedtime != value.weekday.bedtime || previous.weekday.wakeTime != value.weekday.wakeTime ||
-                previous.weekend.bedtime != value.weekend.bedtime || previous.weekend.wakeTime != value.weekend.wakeTime
-            ) {
+            if (previous.weekday != value.weekday || previous.weekend != value.weekend) {
                 MemberAlarms.schedule(context, this)
             }
         }
@@ -91,6 +89,18 @@ internal class WallSettings(private val context: Context) {
 
     fun dismissMemberWake(startedAt: Instant) {
         preferences.edit().putLong("dismissedWakeAt", startedAt.toEpochMilli()).apply()
+    }
+
+    fun wakeAlarmApplies(at: Instant, now: Instant): Boolean {
+        if (displayMode != DisplayMode.MEMBER || timestamp("dismissedWakeAt") == at) return false
+        val schedule = MemberNightSchedule(memberSettings, ZoneId.systemDefault())
+        return schedule.latest(now, MemberScreen.WAKE) == at && schedule.wakeAlarmEnabled(at)
+    }
+
+    fun claimWakeAlarm(at: Instant): Boolean {
+        if (timestamp("lastWakeAlarm") == at) return false
+        preferences.edit().putLong("lastWakeAlarm", at.toEpochMilli()).apply()
+        return true
     }
 
     var lockedNightAt: Instant?

@@ -19,6 +19,7 @@ internal object MemberAlarms {
     var refreshVisible: (() -> Unit)? = null
 
     fun schedule(context: Context, settings: WallSettings) {
+        MemberAlarmService.stopIfDisabled(context, settings)
         val manager = context.getSystemService(AlarmManager::class.java)
         if (settings.displayMode != DisplayMode.MEMBER) {
             for (action in listOf(BEDTIME, WAKE)) {
@@ -84,6 +85,12 @@ class MemberAlarmReceiver : BroadcastReceiver() {
             val schedule = MemberNightSchedule(settings.memberSettings, ZoneId.systemDefault())
             val alarmAt = intent.getLongExtra(MemberAlarms.AT, Long.MIN_VALUE)
             if (state.screen != expectedScreen || schedule.latest(now, expectedScreen).toEpochMilli() != alarmAt) return
+            if (expectedScreen == MemberScreen.WAKE) {
+                val wake = Instant.ofEpochMilli(alarmAt)
+                if (settings.wakeAlarmApplies(wake, now) && now < wake.plusMillis(MemberAlarmService.DURATION_MS)) {
+                    MemberAlarmService.start(context, alarmAt)
+                }
+            }
         }
 
         val power = context.getSystemService(PowerManager::class.java)

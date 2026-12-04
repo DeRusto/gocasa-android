@@ -3,6 +3,7 @@ package io.github.derusto.gocasa.display
 import android.app.Activity
 import android.app.Dialog
 import android.graphics.Color
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -50,11 +51,12 @@ internal class MemberNightDisplay(
         addView(clock)
         addView(nextWake)
     }
+    private val wakeHint = label(18f)
     private val morning = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         addView(label(56f).apply { setText(R.string.member_good_morning) })
-        addView(label(18f).apply { setText(R.string.member_wake_continue) })
+        addView(wakeHint)
     }
     private val actions = LinearLayout(activity).apply {
         gravity = Gravity.CENTER
@@ -91,6 +93,7 @@ internal class MemberNightDisplay(
         MemberAlarms.refreshVisible = null
         main.removeCallbacks(refresh)
         idleDim.pause()
+        activity.volumeControlStream = AudioManager.USE_DEFAULT_STREAM_TYPE
         pinDialog?.dismiss()
     }
 
@@ -119,6 +122,7 @@ internal class MemberNightDisplay(
             }
             MemberScreen.WAKE -> {
                 settings.dismissMemberWake(checkNotNull(state).startedAt)
+                MemberAlarmService.stop(activity)
                 showCurrent()
             }
             else -> Unit
@@ -129,7 +133,9 @@ internal class MemberNightDisplay(
         if (!active || settings.displayMode != DisplayMode.MEMBER) return
         main.removeCallbacks(refresh)
         val now = Instant.ofEpochMilli(System.currentTimeMillis())
-        val current = settings.resolveMemberNight(now)
+        val scheduled = settings.resolveMemberNight(now)
+        val ringing = MemberAlarmService.ringingAt?.takeIf { settings.wakeAlarmApplies(it, now) }
+        val current = if (ringing == null) scheduled else scheduled.copy(screen = MemberScreen.WAKE, startedAt = ringing)
         val changed = current.screen != state?.screen || current.startedAt != state?.startedAt
         val lightEnabled = settings.memberSettings.nightLight
         if (changed || lightEnabled != nightLight) {
@@ -138,6 +144,8 @@ internal class MemberNightDisplay(
         }
         state = current
         nightLight = lightEnabled
+        activity.volumeControlStream = if (ringing != null) AudioManager.STREAM_ALARM
+            else AudioManager.USE_DEFAULT_STREAM_TYPE
 
         val isNight = current.screen == MemberScreen.NIGHT
         val isDay = current.screen == MemberScreen.DAY
@@ -162,6 +170,7 @@ internal class MemberNightDisplay(
                 idleDim.setBrightness(1f)
                 night.shown(false)
                 actions.shown(false)
+                wakeHint.setText(if (ringing == null) R.string.member_wake_continue else R.string.member_alarm_stop)
                 morning.shown(true)
                 cover.setBackgroundColor(WAKE_BACKGROUND)
             }
