@@ -38,11 +38,13 @@ class DisplaySettingsDeviceTest {
         context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
         server = FakeGoCasa(context, "GoCasa PIN")
         settings.setupFinished = true
+        settings.memberSettings = daytimeSchedule()
         settings.savedServer = SavedServer("GoCasa PIN", "http://127.0.0.1:${server.port}/")
     }
 
     @After
     fun cleanUp() {
+        settings.displayMode = DisplayMode.WALL
         device.finishAll()
         if (::server.isInitialized) server.close()
         context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()

@@ -28,7 +28,7 @@ internal class MemberSettingsSection(
     fun addTo(parent: LinearLayout) = with(parent) {
         val saved = settings.memberSettings
         text(size = 22f, top = 24, value = context.getString(R.string.member_settings_title))
-        text(size = 15f, value = context.getString(R.string.member_settings_deferred))
+        text(size = 15f, value = context.getString(R.string.member_sounds_deferred))
         schedule(R.string.member_weekdays, saved.weekday) { weekday ->
             settings.memberSettings = settings.memberSettings.copy(weekday = weekday)
         }

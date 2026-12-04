@@ -13,6 +13,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import java.io.File
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 
 /** Launching, waiting, finding views and screenshots, shared by the device tests. */
 internal class DeviceTestSupport {
@@ -104,4 +106,11 @@ internal class DeviceTestSupport {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
+}
+
+/** A fixture that shows the Member page at any hour the device tests run. */
+internal fun daytimeSchedule(now: LocalTime = LocalTime.now()): MemberSettings {
+    val minute = now.truncatedTo(ChronoUnit.MINUTES)
+    val day = MemberSchedule(bedtime = minute.plusHours(4), wakeTime = minute.minusHours(2))
+    return MemberSettings(weekday = day, weekend = day)
 }

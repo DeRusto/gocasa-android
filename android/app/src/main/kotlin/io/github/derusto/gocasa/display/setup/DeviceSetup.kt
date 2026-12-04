@@ -33,6 +33,18 @@ internal object DeviceSetup {
     fun isDeviceAdmin(context: Context) =
         context.getSystemService(DevicePolicyManager::class.java).isAdminActive(adminComponent(context))
 
+    fun lockScreen(context: Context): Boolean {
+        val policy = context.getSystemService(DevicePolicyManager::class.java)
+        if (!isDeviceAdmin(context)) return false
+        return try {
+            policy.lockNow()
+            true
+        } catch (_: SecurityException) {
+            // The grant can be revoked between the check and lockNow().
+            false
+        }
+    }
+
     private fun adminComponent(context: Context) = ComponentName(context, WallDeviceAdminReceiver::class.java)
 
     private fun isHomeApp(context: Context): Boolean {

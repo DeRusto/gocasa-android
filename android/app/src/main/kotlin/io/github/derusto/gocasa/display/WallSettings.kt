@@ -4,14 +4,24 @@ import android.content.Context
 import io.github.derusto.gocasa.display.camerawake.DEFAULT_WAKE_SENSITIVITY
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.update.LatestRelease
+import java.time.Instant
+import java.time.ZoneId
 
 /** Per-device values shared by the Wall Activity and Display settings. */
-internal class WallSettings(context: Context) {
+internal class WallSettings(private val context: Context) {
     private val preferences = context.getSharedPreferences("wall", Context.MODE_PRIVATE)
 
     var displayMode: DisplayMode
         get() = DisplayMode.fromStoredValue(preferences.getString("displayMode", null))
-        set(value) = preferences.edit().putString("displayMode", value.storedValue).apply()
+        set(value) {
+            preferences.edit().putString("displayMode", value.storedValue)
+                .apply {
+                    if (value == DisplayMode.WALL) {
+                        remove("manualBedtime").remove("dismissedBedtimeAt").remove("dismissedWakeAt").remove("lockedNightAt")
+                    }
+                }.apply()
+            MemberAlarms.schedule(context, this)
+        }
 
     /** The GoCasa server the Wall opens, or null until one is picked. */
     var savedServer: SavedServer?
@@ -37,11 +47,57 @@ internal class WallSettings(context: Context) {
             .putLong("memberId", id)
             .putString("displayMode", DisplayMode.MEMBER.storedValue)
             .apply()
+        MemberAlarms.schedule(context, this)
     }
 
     var memberSettings: MemberSettings
         get() = MemberSettings.read(preferences.getString("memberSettings", null))
-        set(value) = preferences.edit().putString("memberSettings", value.encode()).apply()
+        set(value) {
+            val previous = memberSettings
+            preferences.edit().putString("memberSettings", value.encode()).apply()
+            if (previous.weekday.bedtime != value.weekday.bedtime || previous.weekday.wakeTime != value.weekday.wakeTime ||
+                previous.weekend.bedtime != value.weekend.bedtime || previous.weekend.wakeTime != value.weekend.wakeTime
+            ) {
+                MemberAlarms.schedule(context, this)
+            }
+        }
+
+    private fun timestamp(key: String): Instant? =
+        preferences.getLong(key, Long.MIN_VALUE).takeUnless { it == Long.MIN_VALUE }?.let(Instant::ofEpochMilli)
+
+    fun resolveMemberNight(now: Instant): MemberNightState {
+        val schedule = MemberNightSchedule(memberSettings, ZoneId.systemDefault())
+        val request = timestamp("manualBedtime")
+        var manual = request
+        if (request != null) {
+            // A backward clock correction moves an active manual bedtime with the clock.
+            // Once a wake has elapsed, discard the request so it can't reappear after a correction.
+            manual = request.coerceAtMost(now).takeIf { it >= schedule.latest(now, MemberScreen.WAKE) }
+            if (manual != request) preferences.edit().apply {
+                if (manual == null) remove("manualBedtime") else putLong("manualBedtime", manual.toEpochMilli())
+            }.apply()
+        }
+        return schedule.state(now, manual, timestamp("dismissedBedtimeAt"), timestamp("dismissedWakeAt"))
+    }
+
+    fun startMemberBedtime(now: Instant) {
+        preferences.edit().putLong("manualBedtime", now.toEpochMilli()).apply()
+    }
+
+    fun endMemberNight(now: Instant) {
+        val bedtime = MemberNightSchedule(memberSettings, ZoneId.systemDefault()).latest(now, MemberScreen.NIGHT)
+        preferences.edit().remove("manualBedtime").putLong("dismissedBedtimeAt", bedtime.toEpochMilli()).apply()
+    }
+
+    fun dismissMemberWake(startedAt: Instant) {
+        preferences.edit().putLong("dismissedWakeAt", startedAt.toEpochMilli()).apply()
+    }
+
+    var lockedNightAt: Instant?
+        get() = timestamp("lockedNightAt")
+        set(value) = preferences.edit().apply {
+            if (value == null) remove("lockedNightAt") else putLong("lockedNightAt", value.toEpochMilli())
+        }.apply()
 
     var realOff: Boolean
         get() = preferences.getBoolean("realOff", true)
