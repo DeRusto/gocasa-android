@@ -17,7 +17,7 @@ internal class MemberIdleDim(private val window: Window) {
 
     fun pause() = main.removeCallbacks(dim)
 
-    private fun setBrightness(brightness: Float) {
+    fun setBrightness(brightness: Float) {
         val attributes = window.attributes
         if (attributes.screenBrightness != brightness) {
             attributes.screenBrightness = brightness

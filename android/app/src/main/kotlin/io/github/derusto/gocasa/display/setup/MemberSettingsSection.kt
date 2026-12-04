@@ -2,6 +2,7 @@ package io.github.derusto.gocasa.display.setup
 
 import android.app.Activity
 import android.app.TimePickerDialog
+import android.media.AudioManager
 import android.text.format.DateFormat
 import android.view.View
 import android.widget.AdapterView
@@ -28,16 +29,17 @@ internal class MemberSettingsSection(
     fun addTo(parent: LinearLayout) = with(parent) {
         val saved = settings.memberSettings
         text(size = 22f, top = 24, value = context.getString(R.string.member_settings_title))
-        text(size = 15f, value = context.getString(R.string.member_settings_deferred))
         schedule(R.string.member_weekdays, saved.weekday) { weekday ->
             settings.memberSettings = settings.memberSettings.copy(weekday = weekday)
         }
         schedule(R.string.member_weekends, saved.weekend) { weekend ->
             settings.memberSettings = settings.memberSettings.copy(weekend = weekend)
         }
+        alarmVolume()
         toggle(R.string.member_night_light, saved.nightLight) { nightLight ->
             settings.memberSettings = settings.memberSettings.copy(nightLight = nightLight)
         }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = activity.dp(16) }
+        text(size = 15f, top = 16, value = context.getString(R.string.member_sleep_sound_deferred))
         sleepSound(saved.sleepSound)
         sleepVolume(saved.sleepVolume)
     }
@@ -151,6 +153,29 @@ internal class MemberSettingsSection(
 
                 override fun onStartTrackingTouch(bar: SeekBar) = Unit
                 override fun onStopTrackingTouch(bar: SeekBar) = Unit
+            })
+        }, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun LinearLayout.alarmVolume() {
+        val audio = context.getSystemService(AudioManager::class.java)
+        val stream = AudioManager.STREAM_ALARM
+        val label = text(size = 16f, top = 16, value = context.getString(R.string.member_alarm_volume))
+        addView(SeekBar(context).apply {
+            id = View.generateViewId()
+            label.labelFor = id
+            min = audio.getStreamMinVolume(stream)
+            max = audio.getStreamMaxVolume(stream)
+            progress = audio.getStreamVolume(stream)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                    if (fromUser) audio.setStreamVolume(stream, value, 0)
+                }
+
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar) {
+                    bar.progress = audio.getStreamVolume(stream)
+                }
             })
         }, LinearLayout.LayoutParams(-1, -2))
     }

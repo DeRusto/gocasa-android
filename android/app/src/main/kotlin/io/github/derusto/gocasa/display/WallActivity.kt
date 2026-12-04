@@ -2,9 +2,7 @@ package io.github.derusto.gocasa.display
 
 import android.Manifest
 import android.app.Activity
-import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -61,7 +59,7 @@ class WallActivity : Activity() {
     private lateinit var corner: CornerGesture
     private lateinit var updateBadge: UpdateBadge
     private lateinit var member: MemberDisplay
-    private lateinit var memberIdleDim: MemberIdleDim
+    private lateinit var memberNight: MemberNightDisplay
     private val resumeMember = { member.resume() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,9 +75,11 @@ class WallActivity : Activity() {
 
     private fun showMember() {
         CameraWakeService.stop(this)
-        member = MemberDisplay(this, settings, ::openSettings, ::pickServer) { corner.isHolding }
-        memberIdleDim = MemberIdleDim(window)
-        showDisplay(member.view)
+        memberNight = MemberNightDisplay(this, settings, ::pickServer)
+        member = MemberDisplay(
+            this, settings, ::openSettings, ::pickServer, memberNight::outageChanged, memberNight::startBedtime,
+        ) { corner.isHolding }
+        showDisplay(memberNight.wrap(member.view))
     }
 
     private fun showWall(savedInstanceState: Bundle?) {
@@ -147,14 +147,14 @@ class WallActivity : Activity() {
         } else if (server != member.server || settings.memberId != member.memberId) {
             recreate()
         } else {
-            memberIdleDim.touch()
+            memberNight.resume()
             CameraWakeService.whenReleased(resumeMember)
         }
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         corner.onTouch(event)
-        if (mode == DisplayMode.MEMBER) memberIdleDim.touch()
+        if (mode == DisplayMode.MEMBER) memberNight.touchPage()
         return super.dispatchTouchEvent(event)
     }
 
@@ -212,7 +212,7 @@ class WallActivity : Activity() {
         if (mode == DisplayMode.MEMBER) {
             CameraWakeService.forgetReleaseListener(resumeMember)
             member.pause()
-            memberIdleDim.pause()
+            memberNight.pause()
         }
         super.onPause()
     }
@@ -294,19 +294,7 @@ class WallActivity : Activity() {
         window.attributes = window.attributes.apply { screenBrightness = brightness }
     }
 
-    private fun tryLockScreen(): Boolean {
-        if (!settings.realOff) return false
-        val policy = getSystemService(DevicePolicyManager::class.java)
-        val admin = ComponentName(this, WallDeviceAdminReceiver::class.java)
-        if (!policy.isAdminActive(admin)) return false
-        return try {
-            policy.lockNow()
-            true
-        } catch (_: SecurityException) {
-            // The grant can be revoked between the check and lockNow().
-            false
-        }
-    }
+    private fun tryLockScreen() = settings.realOff && DeviceSetup.lockScreen(this)
 
     override fun onDestroy() {
         corner.stop()

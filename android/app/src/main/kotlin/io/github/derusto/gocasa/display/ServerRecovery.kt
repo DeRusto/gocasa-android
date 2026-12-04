@@ -27,6 +27,7 @@ internal class ServerRecovery(
     private val onReached: (SavedServer) -> Unit,
     onPickAgain: () -> Unit,
     private val hasMemberPage: (() -> Boolean)? = null,
+    private val onMemberOutageChanged: (Boolean) -> Unit = {},
 ) {
     private val episode = ReconnectEpisode()
     private val worker = Executors.newSingleThreadExecutor()
@@ -123,6 +124,7 @@ internal class ServerRecovery(
     fun memberReached() {
         cantReachScreen.visibility = View.GONE
         memberBanner?.visibility = View.GONE
+        onMemberOutageChanged(false)
     }
 
     fun stop() {
@@ -157,6 +159,7 @@ internal class ServerRecovery(
         val keepPage = hasMemberPage?.invoke() == true
         cantReachScreen.visibility = if (keepPage) View.GONE else View.VISIBLE
         memberBanner?.visibility = if (keepPage) View.VISIBLE else View.GONE
+        if (hasMemberPage != null) onMemberOutageChanged(true)
         scheduleRetry()
     }
 

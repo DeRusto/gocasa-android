@@ -38,11 +38,13 @@ class DisplaySettingsDeviceTest {
         context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
         server = FakeGoCasa(context, "GoCasa PIN")
         settings.setupFinished = true
+        settings.memberSettings = daytimeSchedule()
         settings.savedServer = SavedServer("GoCasa PIN", "http://127.0.0.1:${server.port}/")
     }
 
     @After
     fun cleanUp() {
+        settings.displayMode = DisplayMode.WALL
         device.finishAll()
         if (::server.isInitialized) server.close()
         context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
@@ -136,7 +138,10 @@ class DisplaySettingsDeviceTest {
         device.instrumentation.runOnMainSync {
             val spinner = device.find(screen.window.decorView) { it is Spinner } as Spinner
             spinner.setSelection(SleepSound.RAIN.ordinal)
-            val volume = device.find(screen.window.decorView) { it is SeekBar } as SeekBar
+            val label = device.find(screen.window.decorView) {
+                it is TextView && it.text.toString().startsWith("Sleep sound volume")
+            } as TextView
+            val volume = screen.findViewById<SeekBar>(label.labelFor)
             val arguments = Bundle().apply {
                 putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 73f)
             }

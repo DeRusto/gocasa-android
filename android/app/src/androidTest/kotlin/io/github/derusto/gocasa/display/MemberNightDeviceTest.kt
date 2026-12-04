@@ -1,0 +1,278 @@
+package io.github.derusto.gocasa.display
+
+import android.app.Activity
+import android.app.AlarmManager
+import android.content.Context
+import android.content.Intent
+import android.os.PowerManager
+import android.util.Log
+import android.util.TypedValue
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.webkit.WebView
+import android.widget.TextView
+import io.github.derusto.gocasa.display.server.SavedServer
+import io.github.derusto.gocasa.display.setup.DeviceSetup
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import java.util.TimeZone
+
+class MemberNightDeviceTest {
+    private val device = DeviceTestSupport()
+    private val context = device.context
+    private val settings = WallSettings(context)
+    private val alarms = context.getSystemService(AlarmManager::class.java)
+    private val power = context.getSystemService(PowerManager::class.java)
+    private lateinit var server: FakeGoCasa
+
+    @Before
+    fun setUp() {
+        context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
+        server = FakeGoCasa(context, "Member display fixture")
+        server.pageScript = """
+            document.body.style.cssText = "background: #fff; color: #222; font: 24px sans-serif";
+            const bedtime = document.createElement("button");
+            bedtime.textContent = "Bedtime";
+            bedtime.onclick = () => window.gocasaDisplay.send({type: "startBedtime"});
+            document.body.append(bedtime);
+        """.trimIndent()
+        settings.setupFinished = true
+        settings.savedServer = SavedServer(null, "http://127.0.0.1:${server.port}/")
+        settings.memberSettings = daytimeSchedule()
+        settings.showMember(3)
+        device.holdHomeRole()
+        device.shell("input keyevent KEYCODE_WAKEUP")
+        device.shell("wm dismiss-keyguard")
+    }
+
+    @After
+    fun cleanUp() {
+        device.shell("input keyevent KEYCODE_WAKEUP")
+        settings.displayMode = DisplayMode.WALL
+        device.finishAll()
+        server.close()
+        context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @Test
+    fun bridgeBedtimeUsesLowestBrightnessAndNeedsCurrentAdminPinToEnd() {
+        val display = launchWithMemberPage()
+        bedtimeFromPage(display)
+        assertEquals(0f, brightness(display), 0f)
+        val dim = clockColor(display)
+        device.screenshot("ga17-night-dim")
+
+        tapCenter(display)
+        assertTrue(device.waitUntil(3_000) { clockColor(display) != dim })
+        assertEquals(0f, brightness(display), 0f)
+        device.screenshot("ga17-night-tapped")
+        assertTrue(device.waitUntil(12_000) { clockColor(display) == dim })
+
+        openEndNight(display)
+        submitPin("0000")
+        assertTrue(waitForNode("That PIN didn’t match. Try again."))
+        assertEquals(1, server.pinChecks)
+        server.down = true
+        submitPin("0042")
+        assertTrue(waitForNode("Couldn’t check with GoCasa. Try again when it’s reachable."))
+        assertEquals(MemberScreen.NIGHT, settings.resolveMemberNight(Instant.now()).screen)
+        server.down = false
+        submitPin("0042")
+        assertTrue(device.waitFor(display) { !device.shownText(it, "End Night screen") })
+        assertEquals(2, server.pinChecks)
+        assertEquals(1f, brightness(display), 0f)
+        assertMemberPage(display)
+
+        device.finishAll()
+        val reopened = device.launch(WallActivity::class.java)
+        assertMemberPage(reopened)
+        assertEquals(MemberScreen.DAY, settings.resolveMemberNight(Instant.now()).screen)
+    }
+
+    @Test
+    fun savedBedtimeStartsNightAndEditedSilentWakeWorksOffline() {
+        val display = launchWithMemberPage()
+        val bedtime = nextMinuteSoon()
+        val daytime = settings.memberSettings.weekday
+        scheduleBoth(daytime.copy(bedtime = bedtime))
+        assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "End Night screen") })
+        assertEquals(0f, brightness(display), 0f)
+
+        val originalWake = alarms.nextAlarmClock.triggerTime
+        val wake = nextMinuteSoon()
+        scheduleBoth(MemberSchedule(bedtime = bedtime, wakeTime = wake, alarm = false))
+        val expected = MemberNightSchedule(settings.memberSettings, ZoneId.systemDefault())
+            .next(Instant.now(), MemberScreen.WAKE).toEpochMilli()
+        assertNotEquals(originalWake, expected)
+        assertEquals(expected, alarms.nextAlarmClock.triggerTime)
+        server.down = true
+        assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
+        assertEquals(1f, brightness(display), 0f)
+        device.screenshot("ga17-wake-offline", expectedBackground = 0xFF226345.toInt())
+        tapCenter(display)
+        assertTrue(device.waitFor(display) { !device.shownText(it, "Good morning!") })
+        assertTrue(device.waitFor(display) { device.shownText(it, "Can't reach GoCasa, retrying") })
+        device.screenshot("ga17-member-offline")
+        assertEquals(MemberScreen.DAY, settings.resolveMemberNight(Instant.now()).screen)
+    }
+
+    @Test
+    fun noNightLightUsesDeviceAdminAndSilentAlarmWakesAnOffDisplay() {
+        assumeTrue("Grant the debug app device admin to verify actual lockNow()", DeviceSetup.isDeviceAdmin(context))
+        val display = launchWithMemberPage()
+        device.instrumentation.runOnMainSync {
+            settings.memberSettings = settings.memberSettings.copy(nightLight = false)
+        }
+        bedtimeFromPage(display, withNightLight = false)
+        assertTrue("Device should become noninteractive after lockNow()", device.waitUntil(10_000) { !power.isInteractive })
+        Log.i(HARDWARE_CHECK, "Bedtime: power.isInteractive=false after device-admin lock")
+        val wake = nextMinuteSoon()
+        device.instrumentation.runOnMainSync {
+            val day = settings.memberSettings.weekday.copy(wakeTime = wake)
+            settings.memberSettings = MemberSettings(weekday = day, weekend = day, nightLight = false)
+        }
+        server.down = true
+        assertTrue("Silent Wake time should light the screen", device.waitUntil(80_000) { power.isInteractive })
+        val awake = checkNotNull(device.waitForResumed(WallActivity::class.java))
+        assertTrue(device.waitFor(awake) { device.shownText(it, "Good morning!") })
+        assertEquals(1f, brightness(awake), 0f)
+        device.screenshot("ga17-wake-after-lock", expectedBackground = 0xFF226345.toInt())
+        Log.i(HARDWARE_CHECK, "Silent Wake time: power.isInteractive=true and Good morning reached the display")
+        tapCenter(awake)
+        assertTrue(device.waitFor(awake) { !device.shownText(it, "Good morning!") })
+    }
+
+    @Test
+    fun bootAndTimezoneEventsReplaceAlarmAndWallModeCancelsIt() {
+        device.instrumentation.runOnMainSync {
+            val originalZone = TimeZone.getDefault()
+            try {
+                TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+                val receiver = MemberAlarmReceiver()
+                receiver.onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
+                val utcWake = alarms.nextAlarmClock.triggerTime
+
+                TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Honolulu"))
+                receiver.onReceive(context, Intent(Intent.ACTION_TIMEZONE_CHANGED))
+                val expected = MemberNightSchedule(settings.memberSettings, ZoneId.systemDefault())
+                    .next(Instant.now(), MemberScreen.WAKE).toEpochMilli()
+                assertNotEquals(utcWake, expected)
+                assertEquals(expected, alarms.nextAlarmClock.triggerTime)
+
+                settings.displayMode = DisplayMode.WALL
+                assertNotEquals(expected, alarms.nextAlarmClock?.triggerTime)
+            } finally {
+                TimeZone.setDefault(originalZone)
+            }
+        }
+    }
+
+    @Test
+    fun timezoneChangeIntoWakeWindowWakesADisplayPutToSleepByThePowerKey() {
+        val originalZone = TimeZone.getDefault()
+        val receiver = MemberAlarmReceiver()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            val wake = LocalTime.now().truncatedTo(ChronoUnit.MINUTES).plusMinutes(55)
+            scheduleBoth(MemberSchedule(bedtime = wake.minusHours(10), wakeTime = wake))
+            val display = device.launch(WallActivity::class.java)
+            assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
+            device.shell("input keyevent KEYCODE_SLEEP")
+            assertTrue(device.waitUntil(5_000) { !power.isInteractive })
+            assertEquals(null, settings.lockedNightAt)
+
+            device.instrumentation.runOnMainSync {
+                TimeZone.setDefault(TimeZone.getTimeZone("Etc/GMT-1"))
+                receiver.onReceive(context, Intent(Intent.ACTION_TIMEZONE_CHANGED))
+            }
+            assertTrue(device.waitUntil(5_000) { power.isInteractive })
+            assertTrue(device.waitFor(display) { device.shownText(it, "Good morning!") })
+        } finally {
+            TimeZone.setDefault(originalZone)
+        }
+    }
+
+    private fun launchWithMemberPage(): WallActivity = device.launch(WallActivity::class.java).also(::assertMemberPage)
+
+    private fun assertMemberPage(activity: Activity) {
+        assertTrue(device.waitFor(activity) { webView(it)?.isShown == true && webView(it)?.url?.endsWith("/members/3") == true })
+    }
+
+    private fun bedtimeFromPage(activity: Activity, withNightLight: Boolean = true) {
+        device.instrumentation.runOnMainSync {
+            webView(activity.window.decorView)!!.evaluateJavascript(
+                """document.querySelector("button").click()""", null,
+            )
+        }
+        if (withNightLight) assertTrue(device.waitFor(activity) { device.shownText(it, "End Night screen") })
+    }
+
+    private fun webView(root: View) = device.find(root) { it is WebView } as WebView?
+
+    private fun nextMinuteSoon(): LocalTime {
+        return LocalTime.now().plusSeconds(15).truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
+    }
+
+    private fun scheduleBoth(schedule: MemberSchedule) {
+        device.instrumentation.runOnMainSync {
+            settings.memberSettings = MemberSettings(weekday = schedule, weekend = schedule)
+        }
+    }
+
+    private fun openEndNight(activity: Activity) {
+        device.clickButton(activity, "End Night screen")
+        assertTrue(waitForNode("Enter an Admin PIN to end the Night screen early."))
+    }
+
+    private fun submitPin(pin: String) {
+        (pin.map(Char::toString) + "End Night screen").forEach { label ->
+            assertTrue(device.waitUntil(5_000) {
+                node(label, button = true)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+            })
+        }
+    }
+
+    private fun waitForNode(label: String) = device.waitUntil(5_000) { node(label) != null }
+
+    private fun node(label: String, button: Boolean = false): AccessibilityNodeInfo? =
+        device.instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label)?.firstOrNull {
+            it.text?.toString()?.equals(label, ignoreCase = true) == true &&
+                (!button || it.className == "android.widget.Button" && it.isEnabled)
+        }
+
+    private fun brightness(activity: Activity): Float {
+        var result = -1f
+        device.instrumentation.runOnMainSync { result = activity.window.attributes.screenBrightness }
+        return result
+    }
+
+    private fun clockColor(activity: Activity): Int {
+        var result = CLOCK_COLOR_MISSING
+        device.instrumentation.runOnMainSync {
+            val size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 44f, activity.resources.displayMetrics)
+            val clock = device.find(activity.window.decorView) { it is TextView && it.textSize == size } as TextView?
+            if (clock != null) result = clock.currentTextColor
+        }
+        assertNotEquals(CLOCK_COLOR_MISSING, result)
+        return result
+    }
+
+    private fun tapCenter(activity: Activity) {
+        val root = activity.window.decorView
+        device.shell("input tap ${root.width / 2} ${root.height / 2}")
+    }
+
+    private companion object {
+        const val CLOCK_COLOR_MISSING = 0
+        const val HARDWARE_CHECK = "GA17HardwareTest"
+    }
+}
