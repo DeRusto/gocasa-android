@@ -15,3 +15,5 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 For Echo Show device tests that call `lockNow`, build the temporary APK with `-Pandroid.injected.testOnly=true`, activate its device admin with `dpm set-active-admin`, then remove that admin and restore the original Home app.
 
 For Echo Show device tests: `export ANDROID_HOME=~/Library/Android/sdk`; run `am instrument` alone (concurrent builds or installs can break the 5-minute alarm test); afterwards `am force-stop` the app to drop leftover test alarms.
+
+In a fresh worktree, Gradle needs `android/local.properties` with `sdk.dir=$HOME/Library/Android/sdk` (the file is gitignored).
