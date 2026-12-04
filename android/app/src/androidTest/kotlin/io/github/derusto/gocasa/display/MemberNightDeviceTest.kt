@@ -126,6 +126,20 @@ class MemberNightDeviceTest {
     }
 
     @Test
+    fun bedtimeWakesADisplayPutToSleepByThePowerKey() {
+        // The Echo Show's mic-mute button sends KEY_POWER, the same key as this.
+        val display = launchWithMemberPage()
+        scheduleBoth(settings.memberSettings.weekday.copy(bedtime = nextMinuteSoon()))
+        device.shell("input keyevent KEYCODE_POWER")
+        assertTrue(device.waitUntil(5_000) { !power.isInteractive })
+
+        assertTrue("Bedtime must turn the screen back on", device.waitUntil(80_000) { power.isInteractive })
+        assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
+        assertEquals(0f, brightness(display), 0f)
+        Log.i(HARDWARE_CHECK, "Bedtime turned the screen back on after the power key, at the lowest brightness")
+    }
+
+    @Test
     fun noNightLightUsesDeviceAdminAndSilentAlarmWakesAnOffDisplay() {
         assumeTrue("Grant the debug app device admin to verify actual lockNow()", DeviceSetup.isDeviceAdmin(context))
         val display = launchWithMemberPage()

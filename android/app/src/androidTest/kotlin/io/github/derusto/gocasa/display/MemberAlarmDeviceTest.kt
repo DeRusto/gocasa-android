@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.PowerManager
@@ -85,6 +86,31 @@ class MemberAlarmDeviceTest {
         assertFalse("Playback cannot restart after a tap", device.waitUntil(2_000, ::alarmPlaying))
         assertTrue(alarms.nextAlarmClock.triggerTime > wake)
         Log.i(HARDWARE_CHECK, "Tap stopped playback and dismissed Wake; the next alarm clock is tomorrow")
+    }
+
+    @Test
+    fun tapAfterAWakeFromThePowerKeyShowsTheMemberPage() {
+        // Opened at night, put to sleep by the power key (the Echo Show's mic-mute), woken at Wake time.
+        // GoCasa's pages set their own background; WebView's own is black.
+        server.pageScript = """document.body.style.background = "#fff""""
+        scheduleWake(alarm = true)
+        val display = device.launch(WallActivity::class.java)
+        assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
+        device.shell("input keyevent KEYCODE_POWER")
+        assertTrue(device.waitUntil(5_000) { !power.isInteractive })
+        assertTrue(device.waitUntil(95_000) { power.isInteractive })
+        assertTrue(device.waitFor(display) { device.shownText(it, "Good morning!") })
+        assertTrue(device.waitUntil(5_000, ::alarmPlaying))
+
+        tapCenter(display)
+        assertTrue(device.waitUntil(5_000) { !alarmPlaying() })
+        assertTrue(device.waitFor(display) { !device.shownText(it, "Good morning!") })
+        val pageShown = device.waitUntil(10_000) {
+            device.instrumentation.uiAutomation.takeScreenshot()
+                ?.let { it.getPixel(it.width / 2, it.height * 3 / 4) == Color.WHITE } == true
+        }
+        device.screenshot("ga20-after-wake-tap")
+        assertTrue("The Member page must show after the Wake tap, not a black screen", pageShown)
     }
 
     @Test
