@@ -124,7 +124,7 @@ class MemberSleepSoundDeviceTest {
         assertTrue(device.waitFor(display) { webView(it)?.url?.endsWith("/members/3") == true })
 
         // A real audible page, so Chromium itself takes audio focus; only the gesture rule is lifted.
-        // Injected again until it plays, since the page may still be loading on the first try.
+        // Played again until it plays, since the page may still be loading on the first try.
         val audible = device.waitUntil(20_000) {
             device.instrumentation.runOnMainSync {
                 webView(display.window.decorView)?.apply {
@@ -135,7 +135,7 @@ class MemberSleepSoundDeviceTest {
             device.waitUntil(3_000, ::pagePlaying)
         }
         assertTrue("The page must become audible: ${audio.activePlaybackConfigurations}", audible)
-        assertTrue("Chromium must hold audio focus for the page", device.waitUntil(5_000, ::appHoldsAudioFocus))
+        assertTrue("Chromium must hold persistent audio focus for the page", device.waitUntil(5_000, ::pageHoldsFocus))
         Log.i(HARDWARE_CHECK, "Focus stack: ${focusStack().trim()}")
         assertFalse(
             "Page audio focus must not stop the sleep sound",
@@ -253,10 +253,12 @@ class MemberSleepSoundDeviceTest {
     private fun webView(root: View) = device.find(root) { it is WebView } as WebView?
 
     /**
-     * The sleep sound asks for no focus, so a focus entry of this app's package is the WebView's.
-     * Reads AOSP 11's `dumpsys audio` focus section: entries until the next blank line.
+     * Chromium's own focus request holds the top of the stack with persistent GAIN. Reads AOSP 11's
+     * `dumpsys audio` focus section: entries until the next blank line, the last on top.
      */
-    private fun appHoldsAudioFocus() = focusStack().contains("pack: ${context.packageName}")
+    private fun pageHoldsFocus() = focusStack().lines().lastOrNull { "source:" in it }?.let {
+        "pack: ${context.packageName}" in it && "AudioFocusDelegate" in it && "gain: GAIN --" in it
+    } == true
 
     private fun focusStack() = device.shell("dumpsys audio")
         .substringAfter("Audio Focus stack entries").substringBefore("\n\n")
@@ -272,7 +274,7 @@ class MemberSleepSoundDeviceTest {
          * long: Chromium asks only for transient focus for media under five seconds.
          */
         const val QUIET_PAGE_TONE = """
-            window.quietTone || (window.quietTone = (() => {
+            (window.quietTone || (window.quietTone = (() => {
               const rate = 8000, samples = new Int16Array(rate * 10);
               for (let i = 0; i < samples.length; i++) samples[i] = Math.sin(2 * Math.PI * 440 * i / rate) * 3000;
               const header = new DataView(new ArrayBuffer(44));
@@ -283,9 +285,9 @@ class MemberSleepSoundDeviceTest {
               header.setUint16(32, 2, true); header.setUint16(34, 16, true);
               text(36, "data"); header.setUint32(40, samples.byteLength, true);
               const audio = new Audio(URL.createObjectURL(new Blob([header, samples], { type: "audio/wav" })));
-              audio.loop = true; audio.volume = 0.2; audio.play();
+              audio.loop = true; audio.volume = 0.2;
               return audio;
-            })())
+            })())).play()
         """
     }
 }

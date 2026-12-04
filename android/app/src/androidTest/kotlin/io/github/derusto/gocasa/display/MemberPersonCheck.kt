@@ -70,21 +70,24 @@ class MemberPersonCheck {
         log("Amber Night screen up; Wake time at $wake, alarm volume ${audio.getStreamVolume(AudioManager.STREAM_ALARM)}")
 
         val wakeAt = wake.toInstant().toEpochMilli()
+        log("Press mic-mute now")
         if (device.waitUntil(wakeAt - System.currentTimeMillis()) { !power.isInteractive }) {
             log("Screen went off during the Night screen")
-            device.waitUntil(wakeAt - System.currentTimeMillis()) { false }
-        } else {
-            log("Screen stayed on until Wake time")
         }
-
-        assertTrue("Wake time must turn the screen on", device.waitUntil(90_000) { power.isInteractive })
-        log("Screen on ${(System.currentTimeMillis() - wakeAt).coerceAtLeast(0)}ms after Wake time")
+        // Only a screen that is off at Wake time shows that Wake time turned it on.
+        device.waitUntil(wakeAt - System.currentTimeMillis()) { false }
+        if (power.isInteractive) {
+            log("Screen was already on at Wake time, so Wake time didn't wake it")
+        } else {
+            assertTrue("Wake time must turn the screen on", device.waitUntil(90_000) { power.isInteractive })
+            log("Screen off at Wake time came on ${System.currentTimeMillis() - wakeAt}ms after it")
+        }
         assertTrue(device.waitFor(display, 30_000) { device.shownText(it, "Good morning!") })
         assertTrue("The alarm must sound", device.waitUntil(10_000, ::alarmPlaying))
         log("Wake time turned the screen on with Good morning! and the alarm")
         if (device.waitUntil(300_000) { !alarmPlaying() }) log("Alarm stopped")
 
-        log("Waiting for mic-mute, then a tap")
+        log("Press mic-mute, then double-tap the screen")
         if (device.waitUntil(300_000) { !power.isInteractive }) {
             log("Screen went off in the day")
             if (device.waitUntil(300_000) { power.isInteractive }) log("Screen came back on")
