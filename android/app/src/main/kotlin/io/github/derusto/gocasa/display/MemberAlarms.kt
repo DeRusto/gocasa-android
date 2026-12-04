@@ -49,25 +49,17 @@ internal object MemberAlarms {
         }
         val keep = setOfNotNull(dueWake, nextWake)
         (registeredWakes - keep).forEach { wakeOperation(context, it, PendingIntent.FLAG_NO_CREATE)?.let(manager::cancel) }
-        settings.registeredMemberWakes = keep
+        if (registeredWakes != keep) settings.registeredMemberWakes = keep
 
-        scheduleTransitions(context, manager, wake, wakeAlarm, bedtime, bedtimeAlarm)
-    }
-
-    private fun scheduleTransitions(
-        context: Context,
-        manager: AlarmManager,
-        wake: Long,
-        wakeAlarm: PendingIntent,
-        bedtime: Long,
-        bedtimeAlarm: PendingIntent,
-    ) {
         if (Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()) {
             try {
                 val showDisplay = PendingIntent.getActivity(
                     context, 0, Intent(context, WallActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
                 )
-                manager.setAlarmClock(AlarmManager.AlarmClockInfo(wake, showDisplay), wakeAlarm)
+                val registered = manager.nextAlarmClock
+                if (nextWake !in registeredWakes || registered?.triggerTime != wake || registered.showIntent != showDisplay) {
+                    manager.setAlarmClock(AlarmManager.AlarmClockInfo(wake, showDisplay), wakeAlarm)
+                }
                 manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, bedtime, bedtimeAlarm)
                 return
             } catch (_: SecurityException) {
@@ -84,7 +76,6 @@ internal object MemberAlarms {
                 if (at != null) putExtra(AT, at)
             }, flags or PendingIntent.FLAG_IMMUTABLE,
         )
-
     fun wakeOperation(context: Context, at: Instant, flags: Int = 0): PendingIntent? =
         PendingIntent.getBroadcast(
             context, 0, Intent(context, MemberAlarmReceiver::class.java).setAction(WAKE).apply {
@@ -122,11 +113,19 @@ class MemberAlarmReceiver : BroadcastReceiver() {
         } else {
             val schedule = MemberNightSchedule(settings.memberSettings, ZoneId.systemDefault())
             if (state.screen != expectedScreen || schedule.latest(now, expectedScreen).toEpochMilli() != alarmAt) return
-            if (deliveredWake != null && settings.wakeAlarmApplies(deliveredWake, now) &&
-                now < deliveredWake.plusMillis(MemberAlarmService.DURATION_MS)
-            ) {
-                MemberAlarmService.start(context, alarmAt)
+        }
+
+        // If a clock adjustment jumps just past Wake, the old registration may never
+        // deliver. Use the same eligibility and dismissal checks as a regular delivery.
+        val wake = when (intent.action) {
+            MemberAlarms.WAKE -> deliveredWake
+            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> state.startedAt.takeIf {
+                state.screen == MemberScreen.WAKE
             }
+            else -> null
+        }
+        if (wake != null && MemberAlarmService.canStart(settings, wake, now)) {
+            MemberAlarmService.start(context, wake.toEpochMilli())
         }
 
         val power = context.getSystemService(PowerManager::class.java)

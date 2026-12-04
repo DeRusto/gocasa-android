@@ -244,6 +244,33 @@ class MemberAlarmDeviceTest {
         }
     }
 
+    @Test
+    fun timezoneChangeIntoTheCurrentWakeWindowRingsOnce() {
+        val originalZone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            val wake = LocalTime.now().plusMinutes(59).truncatedTo(ChronoUnit.MINUTES)
+            val enabled = schedule(wake, alarm = true)
+            save(MemberSettings(enabled, enabled))
+            val display = device.launch(WallActivity::class.java)
+            assertFalse(alarmPlaying())
+
+            val timezoneChanged = Intent(Intent.ACTION_TIMEZONE_CHANGED)
+            device.instrumentation.runOnMainSync {
+                TimeZone.setDefault(TimeZone.getTimeZone("Etc/GMT-1"))
+                MemberAlarmReceiver().onReceive(context, timezoneChanged)
+            }
+            assertTrue("Entering the active Wake window must ring", device.waitUntil(5_000, ::alarmPlaying))
+            assertTrue(device.waitFor(display) { device.shownText(it, "Tap to stop alarm") })
+            tapCenter(display)
+            assertTrue(device.waitUntil(5_000) { !alarmPlaying() })
+            device.instrumentation.runOnMainSync { MemberAlarmReceiver().onReceive(context, timezoneChanged) }
+            assertFalse("A later clock event cannot replay this Wake", device.waitUntil(2_000, ::alarmPlaying))
+        } finally {
+            TimeZone.setDefault(originalZone)
+        }
+    }
+
     private fun tapCenter(display: WallActivity) {
         val metrics = display.resources.displayMetrics
         device.shell("input tap ${metrics.widthPixels / 2} ${metrics.heightPixels / 2}")

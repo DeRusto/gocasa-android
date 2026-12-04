@@ -38,9 +38,7 @@ class MemberAlarmService : Service() {
         val at = Instant.ofEpochMilli(intent?.getLongExtra(MemberAlarms.AT, Long.MIN_VALUE) ?: Long.MIN_VALUE)
         val now = Instant.now()
         val settings = WallSettings(this)
-        if (!settings.wakeAlarmApplies(at, now) || now >= at.plusMillis(DURATION_MS) ||
-            !settings.claimWakeAlarm(at)
-        ) {
+        if (!canStart(settings, at, now) || !settings.claimWakeAlarm(at)) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -125,6 +123,9 @@ class MemberAlarmService : Service() {
         // The display and service share the main thread. The service is the only owner of playback.
         var ringingAt: Instant? = null
             private set
+
+        fun canStart(settings: WallSettings, at: Instant, now: Instant) =
+            now < at.plusMillis(DURATION_MS) && settings.wakeAlarmApplies(at, now)
 
         fun start(context: Context, at: Long) {
             try {
