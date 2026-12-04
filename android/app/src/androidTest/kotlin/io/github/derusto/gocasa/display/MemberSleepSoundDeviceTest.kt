@@ -151,6 +151,27 @@ class MemberSleepSoundDeviceTest {
         assertTrue("Ending the night stops it", device.waitUntil(3_000) { !sleepPlaying() })
     }
 
+    /** Run with -e audioserverRestart 1 and, once it logs "kill audioserver now", `adb shell killall audioserver` as root. */
+    @Test
+    fun comesBackAfterAudioserverRestarts() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("audioserverRestart") == "1")
+        startNight(SleepSound.RAIN)
+        device.launch(WallActivity::class.java)
+        device.shell("input keyevent KEYCODE_SLEEP")
+        assertTrue(device.waitUntil(10_000, ::sleepPlaying))
+        val before = device.shell("pidof audioserver").trim()
+        Log.i(HARDWARE_CHECK, "kill audioserver now (pid $before)")
+        assertTrue("audioserver must restart", device.waitUntil(120_000) {
+            device.shell("pidof audioserver").trim().let { it.isNotEmpty() && it != before }
+        })
+        val restarted = System.currentTimeMillis()
+        assertTrue("The sleep sound must come back", device.waitUntil(30_000) {
+            sleepPlaying() && System.currentTimeMillis() - restarted > 1_000
+        })
+        assertFalse("And keep playing", device.waitUntil(10_000) { !sleepPlaying() })
+        Log.i(HARDWARE_CHECK, "Sleep sound came back ${System.currentTimeMillis() - restarted - 10_000}ms after audioserver restarted")
+    }
+
     @Test
     fun soak() {
         val minutes = InstrumentationRegistry.getArguments().getString("soakMinutes")?.toIntOrNull() ?: 0
