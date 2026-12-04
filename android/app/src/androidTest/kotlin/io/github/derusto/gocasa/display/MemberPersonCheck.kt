@@ -29,9 +29,13 @@ class MemberPersonCheck {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val power = context.getSystemService(PowerManager::class.java)
     private lateinit var server: FakeGoCasa
+    private val minutes =
+        InstrumentationRegistry.getArguments().getString("personCheckMinutes")?.toLongOrNull() ?: 0
 
     @Before
     fun setUp() {
+        // Skipped before touching the device unless asked for.
+        assumeTrue("Run with -e personCheckMinutes N", minutes > 0)
         context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
         server = FakeGoCasa(context, "Person check")
         // GoCasa's pages set their own background; WebView's own is black.
@@ -45,17 +49,16 @@ class MemberPersonCheck {
 
     @After
     fun cleanUp() {
+        if (!::server.isInitialized) return
         device.shell("input keyevent KEYCODE_WAKEUP")
         device.instrumentation.runOnMainSync { settings.displayMode = DisplayMode.WALL }
         device.finishAll()
-        if (::server.isInitialized) server.close()
+        server.close()
         context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @Test
     fun nightMicMuteWakeAndTap() {
-        val minutes = InstrumentationRegistry.getArguments().getString("personCheckMinutes")?.toLongOrNull() ?: 0
-        assumeTrue("Run with -e personCheckMinutes N", minutes > 0)
         val wake = ZonedDateTime.now().plusMinutes(minutes).truncatedTo(ChronoUnit.MINUTES)
         val day = MemberSchedule(bedtime = wake.toLocalTime().minusHours(8), wakeTime = wake.toLocalTime(), alarm = true)
         device.instrumentation.runOnMainSync {
@@ -75,7 +78,7 @@ class MemberPersonCheck {
         }
 
         assertTrue("Wake time must turn the screen on", device.waitUntil(90_000) { power.isInteractive })
-        log("Screen on ${System.currentTimeMillis() - wakeAt}ms after Wake time")
+        log("Screen on ${(System.currentTimeMillis() - wakeAt).coerceAtLeast(0)}ms after Wake time")
         assertTrue(device.waitFor(display, 30_000) { device.shownText(it, "Good morning!") })
         assertTrue("The alarm must sound", device.waitUntil(10_000, ::alarmPlaying))
         log("Wake time turned the screen on with Good morning! and the alarm")

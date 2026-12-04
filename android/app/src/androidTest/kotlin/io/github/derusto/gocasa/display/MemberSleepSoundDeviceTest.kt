@@ -127,7 +127,7 @@ class MemberSleepSoundDeviceTest {
         // Injected again until it plays, since the page may still be loading on the first try.
         val audible = device.waitUntil(20_000) {
             device.instrumentation.runOnMainSync {
-                webView(display.window.decorView)!!.apply {
+                webView(display.window.decorView)?.apply {
                     settings.mediaPlaybackRequiresUserGesture = false
                     evaluateJavascript(QUIET_PAGE_TONE, null)
                 }
@@ -136,6 +136,7 @@ class MemberSleepSoundDeviceTest {
         }
         assertTrue("The page must become audible: ${audio.activePlaybackConfigurations}", audible)
         assertTrue("Chromium must hold audio focus for the page", device.waitUntil(5_000, ::appHoldsAudioFocus))
+        Log.i(HARDWARE_CHECK, "Focus stack: ${focusStack().trim()}")
         assertFalse(
             "Page audio focus must not stop the sleep sound",
             device.waitUntil(10_000) { !sleepPlaying() || !pagePlaying() },
@@ -251,10 +252,14 @@ class MemberSleepSoundDeviceTest {
 
     private fun webView(root: View) = device.find(root) { it is WebView } as WebView?
 
-    /** The sleep sound asks for no focus, so a focus entry of this app's package is the WebView's. */
-    private fun appHoldsAudioFocus() = device.shell("dumpsys audio")
+    /**
+     * The sleep sound asks for no focus, so a focus entry of this app's package is the WebView's.
+     * Reads AOSP 11's `dumpsys audio` focus section: entries until the next blank line.
+     */
+    private fun appHoldsAudioFocus() = focusStack().contains("pack: ${context.packageName}")
+
+    private fun focusStack() = device.shell("dumpsys audio")
         .substringAfter("Audio Focus stack entries").substringBefore("\n\n")
-        .contains("pack: ${context.packageName}")
 
     private fun alarmPlaying() =
         audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
@@ -262,11 +267,14 @@ class MemberSleepSoundDeviceTest {
     private companion object {
         const val HARDWARE_CHECK = "GA19Hardware"
 
-        /** A one-second 440 Hz tone at low volume, looped from a WAV blob the page builds itself. */
+        /**
+         * A 440 Hz tone at low volume, looped from a WAV blob the page builds itself. Ten seconds
+         * long: Chromium asks only for transient focus for media under five seconds.
+         */
         const val QUIET_PAGE_TONE = """
             window.quietTone || (window.quietTone = (() => {
-              const rate = 8000, samples = new Int16Array(rate);
-              for (let i = 0; i < rate; i++) samples[i] = Math.sin(2 * Math.PI * 440 * i / rate) * 3000;
+              const rate = 8000, samples = new Int16Array(rate * 10);
+              for (let i = 0; i < samples.length; i++) samples[i] = Math.sin(2 * Math.PI * 440 * i / rate) * 3000;
               const header = new DataView(new ArrayBuffer(44));
               const text = (at, value) => [...value].forEach((c, i) => header.setUint8(at + i, c.charCodeAt(0)));
               text(0, "RIFF"); header.setUint32(4, 36 + samples.byteLength, true); text(8, "WAVEfmt ");
