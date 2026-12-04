@@ -77,8 +77,9 @@ class MemberAlarmReceiver : BroadcastReceiver() {
         val state = settings.resolveMemberNight(now)
         val lightScreen = state.screen != MemberScreen.NIGHT || settings.memberSettings.nightLight
         if (expectedScreen == null) {
-            // A clock change can move the display out of a Night that turned the screen off.
-            if (!wasLocked || !lightScreen) return
+            // The old alarm may have been skipped by the clock change, even if power
+            // rather than the Display app turned the screen off.
+            if (!lightScreen || !wasLocked && state.screen != MemberScreen.WAKE) return
         } else {
             val schedule = MemberNightSchedule(settings.memberSettings, ZoneId.systemDefault())
             val alarmAt = intent.getLongExtra(MemberAlarms.AT, Long.MIN_VALUE)

@@ -99,11 +99,18 @@ internal class DeviceTestSupport {
     }
 
     /** Saved for the proof: `adb pull /sdcard/Android/data/<package>/files/`. */
-    fun screenshot(name: String) {
+    fun screenshot(name: String, expectedBackground: Int? = null) {
         instrumentation.waitForIdleSync()
-        val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
+        var bitmap = instrumentation.uiAutomation.takeScreenshot()
+        if (expectedBackground != null) {
+            check(waitUntil(5_000) {
+                bitmap = instrumentation.uiAutomation.takeScreenshot()
+                bitmap?.let { it.getPixel(it.width / 8, it.height / 8) == expectedBackground } == true
+            }) { "The expected background did not reach the display compositor" }
+        }
+        val capture = bitmap ?: return
         File(context.getExternalFilesDir(null), "$name.png").outputStream().use {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            capture.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
 }

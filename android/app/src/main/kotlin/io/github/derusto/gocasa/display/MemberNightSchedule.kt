@@ -23,7 +23,11 @@ internal class MemberNightSchedule(private val settings: MemberSettings, private
             else -> settings.weekday
         }
         val time = if (screen == MemberScreen.NIGHT) schedule.bedtime else schedule.wakeTime
-        return date.atTime(time).atZone(zone).toInstant()
+        val local = date.atTime(time)
+        // Times skipped by a spring-forward transition run at the first valid instant.
+        // Shifting by the gap's duration could make Bedtime happen after Wake time.
+        val gap = zone.rules.getTransition(local)?.takeIf { it.isGap }
+        return gap?.instant ?: local.atZone(zone).toInstant()
     }
 
     fun next(now: Instant, screen: MemberScreen): Instant {

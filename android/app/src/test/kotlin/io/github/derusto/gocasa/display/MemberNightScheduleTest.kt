@@ -81,12 +81,23 @@ class MemberNightScheduleTest {
         val localZone = ZoneId.of("America/Los_Angeles")
         val spring = MemberNightSchedule(settings.copy(weekend = weekend.copy(wakeTime = LocalTime.of(2, 30))), localZone)
         assertEquals(
-            at("2026-03-08T10:30:00Z"),
+            at("2026-03-08T10:00:00Z"),
             spring.next(at("2026-03-08T09:00:00Z"), MemberScreen.WAKE),
         )
         val fall = MemberNightSchedule(settings.copy(weekend = weekend.copy(wakeTime = LocalTime.of(1, 30))), localZone)
         assertEquals(at("2026-11-01T08:30:00Z"), fall.next(at("2026-11-01T08:00:00Z"), MemberScreen.WAKE))
         assertEquals(at("2026-11-02T15:00:00Z"), fall.next(at("2026-11-01T09:00:00Z"), MemberScreen.WAKE))
+    }
+
+    @Test
+    fun springGapDoesNotMoveBedtimePastWakeAndBackIntoNight() {
+        val spring = MemberNightSchedule(
+            settings.copy(weekend = MemberSchedule(bedtime = LocalTime.of(2, 30), wakeTime = LocalTime.of(3, 0))),
+            ZoneId.of("America/Los_Angeles"),
+        )
+        assertEquals(MemberScreen.WAKE, spring.state(at("2026-03-08T10:00:00Z")).screen)
+        assertEquals(MemberScreen.DAY, spring.state(at("2026-03-08T11:00:00Z")).screen)
+        assertEquals(MemberScreen.DAY, spring.state(at("2026-03-08T22:00:00Z")).screen)
     }
 
     @Test
