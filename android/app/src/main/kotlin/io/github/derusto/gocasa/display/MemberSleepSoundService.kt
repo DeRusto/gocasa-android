@@ -25,11 +25,12 @@ class MemberSleepSoundService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val nextCheck = Runnable { reconcile() }
     private val player = SleepSoundPlayer { sound, gain ->
-        AudioTrackSleepSound(sound, gain, onFailed = { main.post { if (!finishing) finish() } })
+        AudioTrackSleepSound(sound, gain, onFailed = { main.post(::retryLater) })
     }
     private var wakeLock: PowerManager.WakeLock? = null
     private var promoted = false
     private var finishing = false
+    private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -43,16 +44,21 @@ class MemberSleepSoundService : Service() {
         // started in the foreground before it promotes itself crashes the app.
         startForeground(NOTIFICATION_ID, notification())
         promoted = true
-        if (!finishing) reconcile()
-        return START_NOT_STICKY
+        // A start that arrives after finish() but before onDestroy keeps this instance:
+        // stopSelf(startId) ignores a stop older than the newest start.
+        finishing = false
+        lastStartId = startId
+        reconcile()
+        // If the low-RAM killer ends the process mid-night, Android restarts the service and it resumes.
+        return START_STICKY
     }
 
     private fun reconcile() {
         main.removeCallbacks(nextCheck)
         val now = Instant.ofEpochMilli(System.currentTimeMillis())
-        val plan = SleepSoundPlan.current(WallSettings(this), now)
-        if (!player.play(plan)) return finish()
-        val left = Duration.between(now, checkNotNull(plan).checkAgainAt).toMillis()
+        val plan = SleepSoundPlan.current(WallSettings(this), now) ?: return finish()
+        if (!player.play(plan)) return retryLater()
+        val left = Duration.between(now, plan.checkAgainAt).toMillis()
         holdCpu(left + WAKE_LOCK_MARGIN_MS)
         // The Bedtime and Wake alarms also call sync. This timer is the fallback, and
         // the hourly cap catches a clock change that delivers no broadcast.
@@ -68,10 +74,20 @@ class MemberSleepSoundService : Service() {
         lock.acquire(forMs.coerceIn(WAKE_LOCK_MARGIN_MS, MAX_WAKE_LOCK_MS))
     }
 
+    /** The track failed or couldn't open, say while audioserver restarts: stay in the foreground and try again. */
+    private fun retryLater() {
+        if (finishing) return
+        Log.w(TAG, "Sleep sound failed; retrying in ${RETRY_MS / 1000} s")
+        player.release()
+        main.removeCallbacks(nextCheck)
+        holdCpu(RETRY_MS + WAKE_LOCK_MARGIN_MS)
+        main.postDelayed(nextCheck, RETRY_MS)
+    }
+
     private fun finish() {
         finishing = true
         release()
-        stopSelf()
+        stopSelf(lastStartId)
     }
 
     private fun release() {
@@ -111,13 +127,12 @@ class MemberSleepSoundService : Service() {
         private const val CHANNEL = "member-sleep-sound"
         private const val NOTIFICATION_ID = 4
         private const val MAX_CHECK_MS = 60 * 60_000L
+        private const val RETRY_MS = 5_000L
         private const val WAKE_LOCK_MARGIN_MS = 60_000L
         private const val MAX_WAKE_LOCK_MS = 2 * MAX_CHECK_MS
 
         // Main thread only. Set from onCreate to onDestroy.
         private var current: MemberSleepSoundService? = null
-
-        val playing get() = current?.let { it.promoted && !it.finishing } == true
 
         /** Starts, updates or stops the sleep sound to match the settings and schedule now. */
         fun sync(context: Context) {
