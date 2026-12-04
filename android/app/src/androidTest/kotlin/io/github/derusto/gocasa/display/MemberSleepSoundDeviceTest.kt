@@ -1,0 +1,201 @@
+package io.github.derusto.gocasa.display
+
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.PowerManager
+import android.util.Log
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.derusto.gocasa.display.server.SavedServer
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+
+class MemberSleepSoundDeviceTest {
+    private val device = DeviceTestSupport()
+    private val context = device.context
+    private val settings = WallSettings(context)
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val power = context.getSystemService(PowerManager::class.java)
+    private lateinit var server: FakeGoCasa
+    private var originalMediaVolume = 0
+    private var originalAlarmVolume = 0
+
+    @Before
+    fun setUp() {
+        originalMediaVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        originalAlarmVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        // Conservative levels: the device sits in a bedroom-sized room during these tests.
+        device.shell("cmd media_session volume --stream 3 --set 3")
+        device.shell("cmd media_session volume --stream 4 --set 3")
+        assertTrue(audio.getStreamVolume(AudioManager.STREAM_MUSIC) <= 3)
+        context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
+        server = FakeGoCasa(context, "Sleep sound fixture")
+        settings.setupFinished = true
+        settings.savedServer = SavedServer(null, "http://127.0.0.1:${server.port}/")
+        save(daytimeSchedule())
+        device.instrumentation.runOnMainSync { settings.showMember(3) }
+        device.holdHomeRole()
+        device.shell("input keyevent KEYCODE_WAKEUP")
+        device.shell("wm dismiss-keyguard")
+    }
+
+    @After
+    fun cleanUp() {
+        device.shell("input keyevent KEYCODE_WAKEUP")
+        device.instrumentation.runOnMainSync { settings.displayMode = DisplayMode.WALL }
+        assertTrue("Leaving Member mode must stop the sleep sound", device.waitUntil(3_000) { !sleepPlaying() })
+        device.finishAll()
+        if (::server.isInitialized) server.close()
+        context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
+        device.shell("cmd media_session volume --stream 3 --set $originalMediaVolume")
+        device.shell("cmd media_session volume --stream 4 --set $originalAlarmVolume")
+    }
+
+    @Test
+    fun playsFromBedtimeToWakeTimeAndLeavesTheAlarmItsOwnStream() {
+        val bedtime = ZonedDateTime.now().plusSeconds(20).truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
+        val wake = bedtime.plusMinutes(1)
+        val day = MemberSchedule(bedtime.toLocalTime(), wake.toLocalTime(), alarm = true)
+        save(MemberSettings(day, day, sleepSound = SleepSound.RAIN, sleepVolume = 30))
+        val display = device.launch(WallActivity::class.java)
+        val mediaVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        assertFalse("No sleep sound before Bedtime", sleepPlaying())
+
+        assertTrue("Bedtime must start the sleep sound", device.waitUntil(95_000, ::sleepPlaying))
+        val started = System.currentTimeMillis()
+        assertTrue(started >= bedtime.toInstant().toEpochMilli())
+        assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
+        assertEquals(1, mediaPlayers())
+        Log.i(HARDWARE_CHECK, "Bedtime started rain on USAGE_MEDIA ${started - bedtime.toInstant().toEpochMilli()}ms after Bedtime")
+
+        assertTrue("Wake time must stop the sleep sound", device.waitUntil(75_000) { !sleepPlaying() })
+        val stopped = System.currentTimeMillis()
+        assertTrue(stopped >= wake.toInstant().toEpochMilli())
+        assertTrue("The alarm rings on USAGE_ALARM", device.waitUntil(5_000, ::alarmPlaying))
+        assertEquals(mediaVolume, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+        assertFalse("Only the alarm plays at Wake time", sleepPlaying())
+        Log.i(HARDWARE_CHECK, "Wake time stopped the sleep sound ${stopped - wake.toInstant().toEpochMilli()}ms after Wake; the alarm rang alone")
+        device.shell("input tap 400 300")
+        assertTrue(device.waitUntil(5_000) { !alarmPlaying() })
+    }
+
+    @Test
+    fun keepsPlayingWhenThePageTakesAudioFocusAndTheScreenGoesOff() {
+        startNight(SleepSound.WAVES)
+        device.launch(WallActivity::class.java)
+        assertTrue(device.waitUntil(10_000, ::sleepPlaying))
+
+        // Chromium's WebView takes persistent AUDIOFOCUS_GAIN in this process once a page is audible.
+        val page = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
+            .build()
+        assertEquals(AudioManager.AUDIOFOCUS_REQUEST_GRANTED, audio.requestAudioFocus(page))
+        try {
+            assertFalse("Page audio focus must not stop the sleep sound", device.waitUntil(4_000) { !sleepPlaying() })
+        } finally {
+            audio.abandonAudioFocusRequest(page)
+        }
+
+        device.shell("input keyevent KEYCODE_SLEEP")
+        assertTrue(device.waitUntil(5_000) { !power.isInteractive })
+        assertFalse("Screen off must not stop the sleep sound", device.waitUntil(10_000) { !sleepPlaying() })
+        Log.i(HARDWARE_CHECK, "Waves kept playing through page audio focus and 10 s with the screen off")
+    }
+
+    @Test
+    fun settingChangesSwapOrReleaseTheSound() {
+        startNight(SleepSound.WHITE_NOISE)
+        device.launch(WallActivity::class.java)
+        assertTrue(device.waitUntil(10_000, ::sleepPlaying))
+
+        save(settings.memberSettings.copy(sleepVolume = 10))
+        assertFalse(device.waitUntil(2_000) { mediaPlayers() != 1 })
+        save(settings.memberSettings.copy(sleepSound = SleepSound.RAIN))
+        assertTrue("A new sound replaces the old one", device.waitUntil(3_000) { mediaPlayers() == 1 })
+        save(settings.memberSettings.copy(sleepSound = SleepSound.OFF))
+        assertTrue("Off releases the track", device.waitUntil(3_000) { !sleepPlaying() })
+        save(settings.memberSettings.copy(sleepSound = SleepSound.RAIN, sleepVolume = 0))
+        assertFalse("Zero volume plays nothing", device.waitUntil(2_000, ::sleepPlaying))
+        save(settings.memberSettings.copy(sleepVolume = 20))
+        assertTrue(device.waitUntil(5_000, ::sleepPlaying))
+        device.instrumentation.runOnMainSync { settings.displayMode = DisplayMode.WALL }
+        assertTrue("Switching to a Wall display releases the track", device.waitUntil(3_000) { !sleepPlaying() })
+    }
+
+    @Test
+    fun stoppingTheServiceOrEndingTheNightReleasesItAndARestartResumesIt() {
+        startNight(SleepSound.RAIN)
+        assertTrue("Saving a sound during the night starts it", device.waitUntil(5_000, ::sleepPlaying))
+        context.stopService(Intent(context, MemberSleepSoundService::class.java))
+        assertTrue("Stopping the service releases the track", device.waitUntil(3_000) { !sleepPlaying() })
+
+        device.instrumentation.runOnMainSync {
+            MemberAlarmReceiver().onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
+        }
+        assertTrue("A restart during the night starts it again", device.waitUntil(5_000, ::sleepPlaying))
+        device.instrumentation.runOnMainSync {
+            settings.endMemberNight(Instant.now())
+            MemberSleepSoundService.sync(context)
+        }
+        assertTrue("Ending the night stops it", device.waitUntil(3_000) { !sleepPlaying() })
+    }
+
+    @Test
+    fun soak() {
+        val minutes = InstrumentationRegistry.getArguments().getString("soakMinutes")?.toIntOrNull() ?: 0
+        assumeTrue("Run with -e soakMinutes N", minutes > 0)
+        startNight(SleepSound.RAIN)
+        device.launch(WallActivity::class.java)
+        assertTrue(device.waitUntil(10_000, ::sleepPlaying))
+        device.shell("input keyevent KEYCODE_SLEEP")
+        Log.i(HARDWARE_CHECK, "Soak start: ${memory()}")
+        val end = System.currentTimeMillis() + minutes * 60_000L
+        var checks = 0
+        while (System.currentTimeMillis() < end) {
+            Thread.sleep(15_000)
+            assertTrue("Sleep sound stopped during the soak", sleepPlaying())
+            assertEquals(1, mediaPlayers())
+            if (++checks % 20 == 0) Log.i(HARDWARE_CHECK, "Soak ${checks / 4} min: ${memory()}")
+        }
+        Log.i(HARDWARE_CHECK, "Soak end after $minutes min: ${memory()}")
+    }
+
+    private fun memory(): String = device.shell("dumpsys meminfo ${context.packageName}")
+        .lineSequence().firstOrNull { it.trim().startsWith("TOTAL PSS") || it.trim().startsWith("TOTAL:") }?.trim().orEmpty()
+
+    /** Night now, ending three hours from now. */
+    private fun startNight(sound: SleepSound) {
+        val now = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
+        val day = MemberSchedule(bedtime = now.minusMinutes(2), wakeTime = now.plusHours(3))
+        save(MemberSettings(day, day, sleepSound = sound, sleepVolume = 30))
+    }
+
+    private fun save(value: MemberSettings) {
+        device.instrumentation.runOnMainSync { settings.memberSettings = value }
+    }
+
+    private fun mediaPlayers() = audio.activePlaybackConfigurations.count {
+        it.audioAttributes.usage == AudioAttributes.USAGE_MEDIA &&
+            it.audioAttributes.contentType == AudioAttributes.CONTENT_TYPE_MUSIC
+    }
+
+    private fun sleepPlaying() = mediaPlayers() > 0
+
+    private fun alarmPlaying() =
+        audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
+
+    private companion object {
+        const val HARDWARE_CHECK = "GA19Hardware"
+    }
+}

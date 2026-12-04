@@ -21,6 +21,7 @@ internal class WallSettings(private val context: Context) {
                     }
                 }.apply()
             MemberAlarms.schedule(context, this)
+            MemberSleepSoundService.sync(context)
         }
 
     /** The GoCasa server the Wall opens, or null until one is picked. */
@@ -48,6 +49,7 @@ internal class WallSettings(private val context: Context) {
             .putString("displayMode", DisplayMode.MEMBER.storedValue)
             .apply()
         MemberAlarms.schedule(context, this)
+        MemberSleepSoundService.sync(context)
     }
 
     var memberSettings: MemberSettings
@@ -58,6 +60,7 @@ internal class WallSettings(private val context: Context) {
             if (previous.weekday != value.weekday || previous.weekend != value.weekend) {
                 MemberAlarms.schedule(context, this)
             }
+            MemberSleepSoundService.sync(context)
         }
 
     private fun timestamp(key: String): Instant? =
