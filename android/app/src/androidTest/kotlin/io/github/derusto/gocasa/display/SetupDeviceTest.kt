@@ -175,9 +175,9 @@ class SetupDeviceTest {
         assertTrue(button(displaySettings, "Change server").isShown)
         assertTrue("device admin is missing, so it has a Fix", button(displaySettings, "Fix").isShown)
 
-        // The meter follows the camera's live score.
+        // The motion line follows the camera's live score.
         assertTrue("live score", device.waitFor(displaySettings, 20_000) { root ->
-            device.find(root) { it is TextView && it.isShown && it.text.startsWith("Motion score now: ") } != null
+            device.find(root) { it is TextView && it.isShown && it.text.startsWith("Right now: ") } != null
         })
         device.screenshot("display-settings")
 
@@ -189,7 +189,7 @@ class SetupDeviceTest {
             slider.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, args)
         }
         assertEquals(30.0, settings.wakeSensitivity, 0.0)
-        assertTrue(shown(displaySettings, "Wakes at a score of 30 (out of 255). Lower wakes on less motion."))
+        assertTrue(shown(displaySettings, "Medium: wakes on clear movements"))
 
         click(displaySettings, "Black overlay (screen stays on, at lowest brightness)")
         assertFalse(settings.realOff)

@@ -100,7 +100,7 @@ internal class AdminPinGate(
         val actions = LinearLayout(context).apply {
             orientation = if (sideBySide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         }.also(controls::addView)
-        val cancel = actions.button(R.string.settings_back_to_display, onClose)
+        val cancel = actions.button(R.string.settings_back_to_display, onClick = onClose)
         submit = actions.button(submitLabel) { verify() }
         for (action in listOf(cancel, submit)) {
             action.minHeight = context.dp(52)

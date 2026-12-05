@@ -98,7 +98,7 @@ internal class MemberDisplay(
         setBackgroundColor(Color.BLACK)
         setPadding(activity.dp(24), activity.dp(24), activity.dp(24), activity.dp(24))
         text(size = 24f, color = Color.WHITE, value = activity.getString(copy)).gravity = Gravity.CENTER
-        if (action != null) button(action, openSettings)
+        if (action != null) button(action, onClick = openSettings)
     }
 
     private fun serverReached(reached: SavedServer) {
