@@ -31,7 +31,9 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.ArrayDeque
 import java.util.TimeZone
+import java.util.concurrent.Executor
 
 class MemberNightDeviceTest {
     private val device = DeviceTestSupport()
@@ -66,6 +68,7 @@ class MemberNightDeviceTest {
 
     @After
     fun cleanUp() {
+        SunriseMarkerWrites.restoreDefault()
         if (animatorScale == null) {
             device.shell("settings delete global animator_duration_scale")
         } else {
@@ -283,20 +286,56 @@ class MemberNightDeviceTest {
     @Test
     fun prepareWakeForProcessRestartCheck() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("prepareWakeRestartProof") == "true")
+        device.shell("settings put global animator_duration_scale 1")
         val wake = nextMinuteSoon()
         scheduleBoth(MemberSchedule(wakeTime = wake, alarm = false))
         val display = launchWithMemberPage()
         assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
         val awake = checkNotNull(device.waitForResumed(WallActivity::class.java))
         val sun = checkNotNull(device.find(awake.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
-        assertTrue("The sunrise should finish before the process restart check", device.waitUntil(5_000) {
-            var settled = false
-            device.instrumentation.runOnMainSync { settled = !sun.isRising && sun.riseProgress == 1f }
-            settled
+        assertTrue("The sunrise should be moving before the process restart check", device.waitUntil(5_000) {
+            var moving = false
+            device.instrumentation.runOnMainSync { moving = sun.isRising && sun.riseProgress > 0f }
+            moving
         })
         val wakeAt = settings.resolveMemberNight(Instant.now()).startedAt
         assertEquals(wakeAt, settings.sunriseShownAt)
+        val wallPreferences = device.shell("run-as ${context.packageName} cat shared_prefs/wall.xml")
+        assertTrue(
+            "The exact Wake marker should be durable at the first moving frame",
+            wallPreferences.contains("<long name=\"sunriseShownAt\" value=\"${wakeAt.toEpochMilli()}\""),
+        )
         leaveWakeForProcessRestartCheck = true
+    }
+
+    @Test
+    fun sunriseWaitsForDurableWriteBeforeAnimating() {
+        val queuedWriter = QueuedExecutor()
+        SunriseMarkerWrites.executor = queuedWriter
+        val wake = nextMinuteSoon()
+        scheduleBoth(MemberSchedule(wakeTime = wake, alarm = false))
+        val display = launchWithMemberPage()
+        assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
+        val awake = checkNotNull(device.waitForResumed(WallActivity::class.java))
+        val sun = checkNotNull(device.find(awake.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+        assertTrue("The Wake screen should hold the sun below the horizon while storage is blocked", device.waitUntil(5_000) {
+            var waiting = false
+            device.instrumentation.runOnMainSync { waiting = !sun.isRising && sun.riseProgress == 0f }
+            waiting
+        })
+        val wakeAt = settings.resolveMemberNight(Instant.now()).startedAt
+        val beforeWrite = device.shell("run-as ${context.packageName} cat shared_prefs/wall.xml")
+        assertFalse("The blocked write must not already be on disk", beforeWrite.contains("${wakeAt.toEpochMilli()}"))
+        assertEquals(1, queuedWriter.size)
+
+        queuedWriter.runAll()
+        assertTrue("Motion should begin after the marker write succeeds", device.waitUntil(3_000) {
+            var moving = false
+            device.instrumentation.runOnMainSync { moving = sun.isRising && sun.riseProgress > 0f }
+            moving
+        })
+        val afterWrite = device.shell("run-as ${context.packageName} cat shared_prefs/wall.xml")
+        assertTrue(afterWrite.contains("<long name=\"sunriseShownAt\" value=\"${wakeAt.toEpochMilli()}\""))
     }
 
     @Test
@@ -463,6 +502,23 @@ class MemberNightDeviceTest {
     private fun scheduleBoth(schedule: MemberSchedule) {
         device.instrumentation.runOnMainSync {
             settings.memberSettings = MemberSettings(weekday = schedule, weekend = schedule)
+        }
+    }
+
+    private class QueuedExecutor : Executor {
+        private val tasks = ArrayDeque<Runnable>()
+
+        val size: Int get() = synchronized(tasks) { tasks.size }
+
+        override fun execute(command: Runnable) {
+            synchronized(tasks) { tasks.addLast(command) }
+        }
+
+        fun runAll() {
+            while (true) {
+                val next = synchronized(tasks) { tasks.pollFirst() } ?: return
+                next.run()
+            }
         }
     }
 

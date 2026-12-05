@@ -15,14 +15,18 @@ class MemberNightProcessRestartDeviceTest {
     @Test
     fun durableSunriseMarkerPreventsReplayAfterProcessRestart() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("checkWakeRestartProof") == "true")
-        val activity = device.launch(WallActivity::class.java)
-        assertTrue(device.waitFor(activity, 10_000) { device.shownText(it, "Good morning!") })
-        val wakeAt = WallSettings(context).resolveMemberNight(Instant.now()).startedAt
+        val settings = WallSettings(context)
+        val wakeState = settings.resolveMemberNight(Instant.now())
+        assertEquals(MemberScreen.WAKE, wakeState.screen)
+        val wakeAt = wakeState.startedAt
         val preferences = device.shell("run-as ${context.packageName} cat shared_prefs/wall.xml")
         assertTrue(
-            "The committed sunrise marker should survive the process restart",
+            "The exact Wake marker must already be on disk before the restarted app launches",
             preferences.contains("<long name=\"sunriseShownAt\" value=\"${wakeAt.toEpochMilli()}\""),
         )
+
+        val activity = device.launch(WallActivity::class.java)
+        assertTrue(device.waitFor(activity, 10_000) { device.shownText(it, "Good morning!") })
 
         val sun = checkNotNull(device.find(activity.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
         var state = false to 0f
