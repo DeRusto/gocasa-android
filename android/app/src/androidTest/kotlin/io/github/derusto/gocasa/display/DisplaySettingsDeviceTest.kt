@@ -21,6 +21,7 @@ import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
 import io.github.derusto.gocasa.display.setup.dp
 import java.time.LocalTime
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -216,9 +217,14 @@ class DisplaySettingsDeviceTest {
         assertEquals(DisplayMode.MEMBER, WallSettings(context).displayMode)
         device.screenshot("member-display")
 
+        assertLocked(openWithCornerHold(member = true))
+        device.screenshot("ga21-member-hold-pin")
+
+        device.finishAll()
+        val relaunched = device.launch(WallActivity::class.java)
+        assertMemberPage(relaunched, 3)
         val memberSettings = openWithCornerHold(member = true)
         assertLocked(memberSettings)
-        device.screenshot("ga21-member-hold-pin")
         device.enterAdminPin(memberSettings)
         assertTrue(device.waitFor(memberSettings) { device.shownText(it, "Display mode") })
         device.screenshot("display-mode-member")
@@ -230,7 +236,7 @@ class DisplaySettingsDeviceTest {
         server.pageScript = """gocasaDisplay.send({type: "state", screen: "awake", cameraWake: true});"""
         device.clickButton(memberSettings, "Apply mode")
 
-        assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallActivity && it !== memberDisplay } == true })
+        assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallActivity && it !== relaunched } == true })
         assertTrue(device.waitFor(device.resumed()!!) { device.find(it) { view -> view is WebView } != null })
         assertEquals(DisplayMode.WALL, WallSettings(context).displayMode)
         assertEquals(configuredServer, settings.savedServer)
@@ -246,6 +252,10 @@ class DisplaySettingsDeviceTest {
         server.memberPageResponseGate = pending
         try {
             val member = launchDisplay()
+            assertTrue(
+                "GoCasa has a pending Member page request",
+                server.memberPageRequested.await(10, TimeUnit.SECONDS),
+            )
             assertTrue(device.waitFor(member) { device.shownText(it, "Loading Member page…") })
             assertLocked(openWithCornerHold(member = true))
         } finally {
