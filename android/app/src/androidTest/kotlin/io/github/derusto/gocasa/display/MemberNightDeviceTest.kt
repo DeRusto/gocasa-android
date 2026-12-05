@@ -4,19 +4,24 @@ import android.app.Activity
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
-import android.util.TypedValue
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
 import android.webkit.WebView
+import android.widget.Button
 import android.widget.TextView
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.DeviceSetup
+import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
+import io.github.derusto.gocasa.display.setup.dp
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -35,9 +40,13 @@ class MemberNightDeviceTest {
     private val alarms = context.getSystemService(AlarmManager::class.java)
     private val power = context.getSystemService(PowerManager::class.java)
     private lateinit var server: FakeGoCasa
+    private var animatorScale: String? = null
+    private var fontScale: String? = null
 
     @Before
     fun setUp() {
+        animatorScale = device.shell("settings get global animator_duration_scale").trim().takeIf { it.isNotEmpty() && it != "null" }
+        fontScale = device.shell("settings get system font_scale").trim().takeIf { it.isNotEmpty() && it != "null" }
         context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
         server = FakeGoCasa(context, "Member display fixture")
         server.pageScript = """
@@ -58,6 +67,16 @@ class MemberNightDeviceTest {
 
     @After
     fun cleanUp() {
+        if (animatorScale == null) {
+            device.shell("settings delete global animator_duration_scale")
+        } else {
+            device.shell("settings put global animator_duration_scale $animatorScale")
+        }
+        if (fontScale == null) {
+            device.shell("settings delete system font_scale")
+        } else {
+            device.shell("settings put system font_scale $fontScale")
+        }
         device.shell("input keyevent KEYCODE_WAKEUP")
         settings.displayMode = DisplayMode.WALL
         device.finishAll()
@@ -69,14 +88,36 @@ class MemberNightDeviceTest {
     fun bridgeBedtimeUsesLowestBrightnessAndNeedsCurrentAdminPinToEnd() {
         val display = launchWithMemberPage()
         bedtimeFromPage(display)
+        assertTrue(device.shownText(display.window.decorView, context.getString(R.string.member_night_brighten)))
         assertEquals(0f, brightness(display), 0f)
         val dim = clockColor(display)
-        device.screenshot("ga17-night-dim")
+        assertEquals(0xFFBD824A.toInt(), dim)
+        device.screenshot("ga27-night-dim")
+        val nightClock = device.find(display.window.decorView) { it.id == R.id.member_night_clock } as TextView
+        assertViewFullyVisible(nightClock, "Night clock")
+        val clockWidthFraction = nightClock.paint.measureText(nightClock.text.toString()) / nightClock.width
+        assertTrue("The formatted Night clock should fill most of its width", clockWidthFraction >= 0.38f)
+        assertTrue(
+            "Clock '${nightClock.text}' measures ${nightClock.paint.measureText(nightClock.text.toString())}px " +
+                "at ${nightClock.textSize}px in ${nightClock.width}px",
+            nightClock.paint.measureText(nightClock.text.toString()) <= nightClock.width,
+        )
+        assertTrue(
+            "Night clock view is ${nightClock.width}x${nightClock.height} at ${nightClock.textSize}px; " +
+                "layout=${nightClock.layoutParams.height}, parent=${(nightClock.parent as View).width}x${(nightClock.parent as View).height}",
+            nightClock.height >= nightClock.textSize,
+        )
+        val endButton = device.find(display.window.decorView) {
+            it is Button && it.text.toString() == context.getString(R.string.member_end_night)
+        } as Button
+        val buttonPosition = IntArray(2).also(endButton::getLocationOnScreen)
+        assertTrue("End Night should be inset from the bottom edge", display.window.decorView.height - buttonPosition[1] - endButton.height >= context.dp(20))
 
         tapCenter(display)
         assertTrue(device.waitUntil(3_000) { clockColor(display) != dim })
+        assertEquals(0xFFFFCF89.toInt(), clockColor(display))
         assertEquals(0f, brightness(display), 0f)
-        device.screenshot("ga17-night-tapped")
+        device.screenshot("ga27-night-bright")
         assertTrue(device.waitUntil(12_000) { clockColor(display) == dim })
 
         openEndNight(display)
@@ -138,13 +179,153 @@ class MemberNightDeviceTest {
         assertEquals(expected, alarms.nextAlarmClock.triggerTime)
         server.down = true
         assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
+        assertTrue(device.shownText(display.window.decorView, "Tap anywhere to return to your page"))
         assertEquals(1f, brightness(display), 0f)
-        device.screenshot("ga17-wake-offline", expectedBackground = 0xFF226345.toInt())
+        val greeting = checkNotNull(device.find(display.window.decorView) {
+            it is TextView && it.text.toString() == "Good morning!"
+        }) as TextView
+        val greetingBounds = Rect()
+        var greetingVisible = false
+        device.instrumentation.runOnMainSync {
+            greetingVisible = greeting.getGlobalVisibleRect(greetingBounds) && greeting.height > 0
+            Log.i("GA27WakeLayout", "Good morning bounds=$greetingBounds view=${greeting.width}x${greeting.height} textSize=${greeting.textSize}")
+        }
+        assertTrue("Good morning message should be fully on screen", greetingVisible)
+        assertFullyVisible(display, "Good morning!")
+        assertFullyVisible(display, "Tap anywhere to return to your page")
+        val sunrise = checkNotNull(device.find(display.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+        assertTrue(device.waitUntil(5_000) {
+            var settled = false
+            device.instrumentation.runOnMainSync { settled = !sunrise.isRising && sunrise.riseProgress == 1f }
+            settled
+        })
+        device.screenshot("ga27-wake", expectedBackground = 0xFF226345.toInt())
         tapCenter(display)
         assertTrue(device.waitFor(display) { !device.shownText(it, "Good morning!") })
         assertTrue(device.waitFor(display) { device.shownText(it, "GoCasa disconnected · retrying") })
         device.screenshot("ga17-member-offline")
         assertEquals(MemberScreen.DAY, settings.resolveMemberNight(Instant.now()).screen)
+    }
+
+    @Test
+    fun sunrisePlaysOnWakeWithAlarmAndTapAnywhereStillDismissesIt() {
+        device.shell("settings put global animator_duration_scale 1")
+        device.shell("settings put system font_scale 2")
+        val wake = nextMinuteSoon()
+        val night = MemberSchedule(bedtime = wake.minusHours(10), wakeTime = wake, alarm = true)
+        scheduleBoth(night)
+        val display = launchWithMemberPage()
+        assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
+        val recordingFile = "/sdcard/ga27-sunrise-${SystemClock.elapsedRealtime()}.mp4"
+        val recording = Thread { device.shell("screenrecord --time-limit 90 $recordingFile") }
+        var recordingPid: Int? = null
+        fun findRecordingPid() = device.shell("ps -A -o PID,ARGS")
+            .lineSequence().firstOrNull { recordingFile in it }
+            ?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.toIntOrNull()
+        try {
+            recording.start()
+            Log.i("GA27Sunrise", "Recording sunrise to $recordingFile")
+            assertTrue("The sunrise screen recording should start", device.waitUntil(5_000) {
+                recordingPid = findRecordingPid()
+                recordingPid != null
+            })
+            val recordingStarted = SystemClock.elapsedRealtime()
+            assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
+            val wakeAtSecond = (SystemClock.elapsedRealtime() - recordingStarted) / 1_000f
+            Log.i("GA27Sunrise", "Wake appeared at ${wakeAtSecond}s in the device recording")
+            val awake = checkNotNull(device.waitForResumed(WallActivity::class.java))
+            assertTrue(device.waitFor(awake) { device.shownText(it, "Tap anywhere to stop alarm") })
+            assertFullyVisible(awake, "Good morning!")
+            assertFullyVisible(awake, "Tap anywhere to stop alarm")
+            assertEquals(1, (device.find(awake.window.decorView) { it is TextView && it.text.toString() == "Good morning!" } as TextView).lineCount)
+            assertEquals(1, (device.find(awake.window.decorView) { it is TextView && it.text.toString() == "Tap anywhere to stop alarm" } as TextView).lineCount)
+            val sun = checkNotNull(device.find(awake.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+            assertTrue("The sun should retain space at 2x system font scale", sun.height > 0)
+            device.screenshot("ga27-wake-large-system-font", expectedBackground = 0xFF226345.toInt())
+            fun progressOnMain(): Pair<Boolean, Float> {
+                var result = false to 0f
+                device.instrumentation.runOnMainSync { result = sun.isRising to sun.riseProgress }
+                return result
+            }
+            assertTrue("Sunrise should start moving on Wake", device.waitUntil(3_000) { progressOnMain().first })
+            val startingProgress = progressOnMain().second
+            Thread.sleep(500)
+            assertTrue("Sun should rise smoothly instead of appearing at its final position", progressOnMain().second > startingProgress)
+            assertTrue(device.waitUntil(5_000) { progressOnMain().second == 1f && !progressOnMain().first })
+            device.screenshot("ga27-alarm", expectedBackground = 0xFF226345.toInt())
+            device.instrumentation.runOnMainSync { awake.recreate() }
+            assertTrue("Activity recreation should produce a new instance", device.waitUntil(10_000) {
+                device.resumed()?.let { it is WallActivity && it !== awake } == true
+            })
+            val recreated = checkNotNull(device.waitForResumed(WallActivity::class.java))
+            assertTrue(device.waitFor(recreated) { device.shownText(it, "Tap anywhere to stop alarm") })
+            val recreatedSun = checkNotNull(device.find(recreated.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+            assertTrue("Good morning should play the sunrise again after Activity recreation", device.waitUntil(3_000) { recreatedSun.isRising })
+            assertTrue(device.waitUntil(5_000) { !recreatedSun.isRising && recreatedSun.riseProgress == 1f })
+            val settingsActivity = device.launch(DisplaySettingsActivity::class.java)
+            assertTrue(device.waitForResumed(DisplaySettingsActivity::class.java) === settingsActivity)
+            device.instrumentation.runOnMainSync { settingsActivity.finish() }
+            assertTrue("Returning to the same Activity should replay the Good morning sunrise", device.waitUntil(10_000) {
+                device.resumed() === recreated && recreatedSun.isRising
+            })
+            assertTrue(device.waitUntil(5_000) { !recreatedSun.isRising && recreatedSun.riseProgress == 1f })
+            tapCenter(recreated)
+            assertTrue(device.waitFor(recreated) { !device.shownText(it, "Good morning!") })
+            recording.join(95_000)
+            assertFalse("The sunrise screen recording should finish", recording.isAlive)
+        } finally {
+            val pid = recordingPid ?: findRecordingPid()
+            pid?.let { targetPid ->
+                fun isRecordingRunning() = device.shell("ps -A -o PID,ARGS")
+                    .lineSequence().any { row -> row.trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull() == targetPid }
+                if (isRecordingRunning()) device.shell("kill -INT $targetPid")
+                assertTrue("The sunrise recording should stop during cleanup", device.waitUntil(5_000) {
+                    !isRecordingRunning()
+                })
+            }
+            recording.join(5_000)
+            assertFalse("The screen recording command should finish during cleanup", recording.isAlive)
+        }
+    }
+
+    @Test
+    fun dismissingWakeDuringSunriseStopsAnimation() {
+        device.shell("settings put global animator_duration_scale 1")
+        val wake = nextMinuteSoon()
+        scheduleBoth(MemberSchedule(bedtime = wake.minusHours(10), wakeTime = wake, alarm = false))
+        val display = launchWithMemberPage()
+        assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
+        assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
+        val sun = checkNotNull(device.find(display.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+        assertTrue(device.waitFor(display, 3_000) { sun.isRising })
+        tapCenter(display)
+        assertTrue(device.waitFor(display) { !device.shownText(it, "Good morning!") })
+        var risingAfterDismissal = true
+        var progressAfterDismissal = 0f
+        device.instrumentation.runOnMainSync {
+            risingAfterDismissal = sun.isRising
+            progressAfterDismissal = sun.riseProgress
+        }
+        assertFalse("Dismissing Wake must stop the sunrise animator", risingAfterDismissal)
+        assertEquals("Dismissal should release the animation in its resting state", 1f, progressAfterDismissal, 0.001f)
+    }
+
+    @Test
+    fun disabledSystemAnimationsShowTheRisenSunImmediately() {
+        device.shell("settings put global animator_duration_scale 0")
+        val wake = nextMinuteSoon()
+        scheduleBoth(MemberSchedule(bedtime = wake.minusHours(10), wakeTime = wake, alarm = false))
+        val display = launchWithMemberPage()
+        assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
+        assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
+        val sun = checkNotNull(device.find(display.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+        var state = true to 0f
+        device.instrumentation.runOnMainSync { state = sun.isRising to sun.riseProgress }
+        assertFalse("Disabled system animations should not start a ValueAnimator", state.first)
+        assertEquals("Reduced motion should show the resting sun", 1f, state.second, 0.001f)
+        assertTrue(device.shownText(display.window.decorView, "Tap anywhere to return to your page"))
+        tapCenter(display)
+        assertTrue(device.waitFor(display) { !device.shownText(it, "Good morning!") })
     }
 
     @Test
@@ -243,6 +424,25 @@ class MemberNightDeviceTest {
         assertTrue(device.waitFor(activity) { webView(it)?.isShown == true && webView(it)?.url?.endsWith("/members/3") == true })
     }
 
+    private fun assertFullyVisible(activity: Activity, text: String) {
+        var visible = false
+        device.instrumentation.runOnMainSync {
+            val view = device.find(activity.window.decorView) { it is TextView && it.text.toString() == text }
+            val bounds = android.graphics.Rect()
+            visible = view != null && view.getGlobalVisibleRect(bounds) && bounds.width() == view.width && bounds.height() == view.height
+        }
+        assertTrue("$text should be entirely visible on screen", visible)
+    }
+
+    private fun assertViewFullyVisible(view: View, description: String) {
+        var visible = false
+        device.instrumentation.runOnMainSync {
+            val bounds = android.graphics.Rect()
+            visible = view.getGlobalVisibleRect(bounds) && bounds.width() == view.width && bounds.height() == view.height
+        }
+        assertTrue("$description should be entirely visible on screen", visible)
+    }
+
     private fun bedtimeFromPage(activity: Activity, withNightLight: Boolean = true) {
         device.instrumentation.runOnMainSync {
             webView(activity.window.decorView)!!.evaluateJavascript(
@@ -294,8 +494,7 @@ class MemberNightDeviceTest {
     private fun clockColor(activity: Activity): Int {
         var result = CLOCK_COLOR_MISSING
         device.instrumentation.runOnMainSync {
-            val size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 44f, activity.resources.displayMetrics)
-            val clock = device.find(activity.window.decorView) { it is TextView && it.textSize == size } as TextView?
+            val clock = device.find(activity.window.decorView) { it.id == R.id.member_night_clock } as TextView?
             if (clock != null) result = clock.currentTextColor
         }
         assertNotEquals(CLOCK_COLOR_MISSING, result)

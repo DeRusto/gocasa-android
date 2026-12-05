@@ -1,16 +1,23 @@
 package io.github.derusto.gocasa.display
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.text.format.DateFormat
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
@@ -36,13 +43,19 @@ internal class MemberNightDisplay(
     private val idleDim = MemberIdleDim(activity.window)
     private var active = false
     private var state: MemberNightState? = null
+    private var wakeVisible = false
     private var nightLight = true
     private var brightUntil = 0L
     private var offline = false
     private var pinDialog: Dialog? = null
 
-    private val clock = label(44f)
+    private val clock = label(44f).apply { id = R.id.member_night_clock }
     private val nextWake = label(16f)
+    private val nightHint = label(14f).apply {
+        setText(R.string.member_night_brighten)
+        setTextColor(NIGHT_CLOCK)
+    }
+    private val sunrise = SunriseView(activity)
     private val endNight = action(R.string.member_end_night, ::askToEndNight)
     private val pickAgain = action(R.string.unreachable_pick_again, pickServer)
     private val night = LinearLayout(activity).apply {
@@ -50,26 +63,46 @@ internal class MemberNightDisplay(
         gravity = Gravity.CENTER
         addView(clock)
         addView(nextWake)
+        addView(nightHint)
     }
     private val wakeHint = label(18f)
+    private val morningMessage = label(56f).apply { setText(R.string.member_good_morning) }
     private val morning = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        addView(label(56f).apply { setText(R.string.member_good_morning) })
-        addView(wakeHint)
+        addView(sunrise, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(morningMessage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(wakeHint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = activity.dp(24)
+        })
     }
     private val actions = LinearLayout(activity).apply {
         gravity = Gravity.CENTER
         addView(endNight)
         addView(pickAgain)
     }
-    private val cover = FrameLayout(activity).apply {
+    private val cover = object : FrameLayout(activity) {
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0 || h <= 0) return
+            post {
+                if (w != width || h != height) return@post
+                nextWake.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.075f).coerceIn(18f, 34f))
+                morningMessage.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.17f).coerceAtMost(w * 0.105f))
+                wakeHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.06f).coerceIn(20f, 32f))
+                nightHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.04f).coerceIn(14f, 20f))
+                resizeNightContainer()
+            }
+        }
+    }.apply {
         visibility = View.GONE
         isFocusable = true
         setOnClickListener { tap() }
-        addView(night, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
-        addView(morning, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
-        addView(actions, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        addView(morning, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        addView(night, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        addView(actions, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            bottomMargin = activity.dp(28)
+        })
     }
     private lateinit var page: View
     val showingNight get() = state?.screen == MemberScreen.NIGHT
@@ -92,6 +125,8 @@ internal class MemberNightDisplay(
         active = false
         MemberAlarms.refreshVisible = null
         main.removeCallbacks(refresh)
+        sunrise.stopAndReset()
+        wakeVisible = false
         idleDim.pause()
         activity.volumeControlStream = AudioManager.USE_DEFAULT_STREAM_TYPE
         pinDialog?.dismiss()
@@ -175,7 +210,13 @@ internal class MemberNightDisplay(
                 wakeHint.setText(if (ringing) R.string.member_alarm_stop else R.string.member_wake_continue)
                 morning.shown(true)
                 cover.setBackgroundColor(WAKE_BACKGROUND)
+                if (changed || !wakeVisible) sunrise.startRise()
+                wakeVisible = true
             }
+        }
+        if (current.screen != MemberScreen.WAKE) {
+            sunrise.stopAndReset()
+            wakeVisible = false
         }
         if (realOff && settings.lockedNightAt != current.startedAt &&
             activity.getSystemService(PowerManager::class.java).isInteractive && DeviceSetup.lockScreen(activity)
@@ -202,7 +243,9 @@ internal class MemberNightDisplay(
         clock.text = format.format(Date.from(now))
         clock.setTextColor(if (bright) NIGHT_CLOCK_BRIGHT else NIGHT_CLOCK)
         nextWake.text = activity.getString(R.string.member_next_wake, format.format(Date.from(wake)))
+        resizeNightContainer()
         nextWake.setTextColor(NIGHT_CLOCK)
+        nightHint.shown(nightLight)
     }
 
     private fun askToEndNight() {
@@ -250,6 +293,146 @@ internal class MemberNightDisplay(
         setTextColor(Color.WHITE)
     }
 
+    private fun resizeClock(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val size = MemberNightSizing.clockTextSize(width.toFloat(), height.toFloat(), 0f) {
+            clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, it)
+            clock.paint.measureText(clock.text.toString())
+        }
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+        clock.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            (size * 1.18f).toInt(),
+        )
+    }
+
+    private fun resizeNightContainer() {
+        val width = cover.width
+        val height = cover.height
+        if (width <= 0 || height <= 0) return
+        val topMargin = activity.dp(16)
+        val actionHeight = actions.height.takeIf { it > 0 } ?: activity.dp(48)
+        val bottomReserve = actionHeight + activity.dp(28) + activity.dp(16)
+        val availableHeight = MemberNightSizing.availableNightHeight(height, topMargin, bottomReserve)
+        val wakeHeight = (nextWake.textSize * 1.45f).toInt()
+        val hintHeight = if (nightLight) (nightHint.textSize * 1.45f).toInt() else 0
+        val clockSpace = MemberNightSizing.availableClockHeight(availableHeight, wakeHeight, hintHeight, activity.dp(12))
+        resizeClock(width, clockSpace)
+        night.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            availableHeight,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+        ).apply { this.topMargin = topMargin }
+    }
+
+    /** Small native sunrise; no bitmap, video, or continuously running redraw loop. */
+    internal class SunriseView(context: Activity) : View(context) {
+        private val sunPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SUN_COLOR }
+        private val sunOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OUTLINE_COLOR
+            style = Paint.Style.STROKE
+            strokeWidth = context.dp(2).toFloat()
+        }
+        private val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = RAY_COLOR
+            style = Paint.Style.FILL
+        }
+        private val rayOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OUTLINE_COLOR
+            style = Paint.Style.STROKE
+            strokeWidth = context.dp(2).toFloat()
+        }
+        private val horizonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x6653A87B
+            strokeWidth = context.dp(2).toFloat()
+        }
+        private val rayPath = Path()
+        private var rise = 1f
+        private var animator: ValueAnimator? = null
+        internal val isRising get() = animator?.isRunning == true
+        internal val riseProgress get() = rise
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val diameter = minOf(width * 0.23f, height * 0.47f)
+            if (diameter <= 0f) return
+            val centerX = width / 2f
+            val horizonY = height * 0.84f
+            val radius = diameter / 2f
+            val centerY = horizonY + radius * (1.62f - 3.32f * rise)
+            fun point(angle: Float, distance: Float): Pair<Float, Float> {
+                val radians = Math.toRadians((angle - 90f).toDouble())
+                return (centerX + kotlin.math.cos(radians).toFloat() * radius * distance) to
+                    (centerY + kotlin.math.sin(radians).toFloat() * radius * distance)
+            }
+            rayPath.reset()
+            val step = 360f / RAY_COUNT
+            for (ray in 0 until RAY_COUNT) {
+                val angle = ray * step
+                val leftControl = point(angle - step * 0.28f, 1.47f)
+                val tip = point(angle, 1.55f)
+                val rightControl = point(angle + step * 0.28f, 1.47f)
+                val valley = point(angle + step * 0.5f, 1.20f)
+                if (ray == 0) {
+                    val start = point(angle - step * 0.5f, 1.20f)
+                    rayPath.moveTo(start.first, start.second)
+                }
+                rayPath.quadTo(leftControl.first, leftControl.second, tip.first, tip.second)
+                rayPath.quadTo(rightControl.first, rightControl.second, valley.first, valley.second)
+            }
+            rayPath.close()
+            canvas.save()
+            canvas.clipRect(0f, 0f, width.toFloat(), horizonY)
+            canvas.drawPath(rayPath, rayPaint)
+            canvas.drawPath(rayPath, rayOutlinePaint)
+            canvas.drawCircle(centerX, centerY, radius * 1.08f, sunPaint)
+            canvas.drawCircle(centerX, centerY, radius * 1.08f, sunOutlinePaint)
+            canvas.restore()
+            canvas.drawLine(width * 0.18f, horizonY, width * 0.82f, horizonY, horizonPaint)
+        }
+
+        fun startRise() {
+            animator?.cancel()
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                rise = 1f
+                invalidate()
+                return
+            }
+            rise = 0f
+            invalidate()
+            animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = SUNRISE_DURATION_MS
+                interpolator = DecelerateInterpolator(1.5f)
+                addUpdateListener {
+                    rise = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        fun stopAndReset() {
+            animator?.cancel()
+            animator = null
+            rise = 1f
+            invalidate()
+        }
+
+        override fun onDetachedFromWindow() {
+            animator?.cancel()
+            animator = null
+            super.onDetachedFromWindow()
+        }
+
+        private companion object {
+            const val SUNRISE_DURATION_MS = 2_800L
+            const val RAY_COUNT = 12
+            const val RAY_COLOR = 0xFFDDB200.toInt()
+            const val SUN_COLOR = 0xFFFFDA44.toInt()
+            const val OUTLINE_COLOR = 0xFF663A00.toInt()
+        }
+    }
+
     private fun action(title: Int, run: () -> Unit) = Button(activity).apply {
         setText(title)
         textSize = 14f
@@ -269,4 +452,20 @@ internal class MemberNightDisplay(
         const val NIGHT_CLOCK_BRIGHT = 0xFFFFCF89.toInt()
         const val WAKE_BACKGROUND = 0xFF226345.toInt()
     }
+}
+
+/** Fits the clock and labels within the Night panel left above the End Night action. */
+internal object MemberNightSizing {
+    fun clockTextSize(width: Float, height: Float, reservedBottom: Float, measureAt: (Float) -> Float): Float {
+        val availableHeight = (height - reservedBottom).coerceAtLeast(0f)
+        val size = minOf(availableHeight * 0.82f, width * 0.32f)
+        val measured = measureAt(size)
+        return if (measured > width * 0.86f) size * (width * 0.86f / measured) else size
+    }
+
+    fun availableNightHeight(screenHeight: Int, topMargin: Int, bottomReserve: Int) =
+        (screenHeight - topMargin - bottomReserve).coerceAtLeast(0)
+
+    fun availableClockHeight(panelHeight: Int, wakeHeight: Int, hintHeight: Int, spacing: Int) =
+        (panelHeight - wakeHeight - hintHeight - spacing).coerceAtLeast(0)
 }

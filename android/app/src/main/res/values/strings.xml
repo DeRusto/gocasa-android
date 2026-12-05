@@ -79,8 +79,9 @@
     <string name="member_choose_another">Choose another Member</string>
     <string name="member_settings_title">Bedtime and Wake time</string>
     <string name="member_next_wake">Wake at %1$s</string>
+    <string name="member_night_brighten">Tap anywhere to brighten</string>
     <string name="member_good_morning">Good morning!</string>
-    <string name="member_wake_continue">Tap to return to your page</string>
+    <string name="member_wake_continue">Tap anywhere to return to your page</string>
     <string name="member_end_night">End Night screen</string>
     <string name="member_end_night_pin">Enter an Admin PIN to end the Night screen early.</string>
     <string name="member_weekdays">Weekdays</string>
@@ -92,7 +93,7 @@
     <string name="member_alarm">Alarm</string>
     <string name="member_alarm_volume_value">Alarm volume · %1$d of %2$d</string>
     <string name="member_alarm_ringing">Wake alarm ringing</string>
-    <string name="member_alarm_stop">Tap to stop alarm</string>
+    <string name="member_alarm_stop">Tap anywhere to stop alarm</string>
     <string name="member_night_light">Night light</string>
     <string name="member_sleep_sound">Sleep sound</string>
     <string name="member_sleep_off">Off</string>
