@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.Bundle
 import android.text.format.DateFormat
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
 import android.widget.ScrollView
@@ -114,6 +115,27 @@ class DisplaySettingsDeviceTest {
 
         assertLocked(openWithCornerHold(member = true))
         assertEquals(1, server.pinChecks)
+    }
+
+    @Test
+    fun memberCornerHoldAllowsTouchToleranceAtTheTopLeftBoundary() {
+        settings.showMember(3)
+        val display = launchDisplay()
+        assertMemberPage(display, 3)
+        val touchSlop = ViewConfiguration.get(display).scaledTouchSlop
+        val cornerEdge = display.dp(64)
+
+        holdCorner(display, topLeft = true, millis = 3600, verticalInset = cornerEdge + touchSlop + 2)
+        assertTrue(
+            "A hold beyond the corner and its touch tolerance leaves the Member page open",
+            device.resumed() === display,
+        )
+
+        holdCorner(display, topLeft = true, millis = 3600, verticalInset = cornerEdge + touchSlop / 2)
+        val pin = checkNotNull(device.waitForResumed(DisplaySettingsActivity::class.java, 5_000)) {
+            "Member settings did not open for a hold within touch tolerance of the top-left corner"
+        }
+        assertLocked(pin)
     }
 
     @Test
@@ -379,7 +401,7 @@ class DisplaySettingsDeviceTest {
         }
     }
 
-    private fun holdCorner(display: Activity, topLeft: Boolean, millis: Int) {
+    private fun holdCorner(display: Activity, topLeft: Boolean, millis: Int, verticalInset: Int = display.dp(40)) {
         assertTrue(device.waitFor(display) { it.hasWindowFocus() })
         device.instrumentation.waitForIdleSync()
         var x = 0
@@ -391,7 +413,7 @@ class DisplaySettingsDeviceTest {
             val location = IntArray(2)
             root.getLocationOnScreen(location)
             x = location[0] + if (topLeft) inset else root.width - inset
-            y = location[1] + if (topLeft) inset else root.height - inset
+            y = location[1] + if (topLeft) verticalInset else root.height - verticalInset
         }
         device.shell("input swipe $x $y $x $y $millis")
     }
