@@ -21,4 +21,21 @@ class MemberNightSizingTest {
         assertTrue(size < (480f - 112f) * 0.52f)
         assertEquals(960f * 0.86f / 7f, size, 0.01f)
     }
+
+    @Test
+    fun shortLandscapeNightPanelFitsClockWakeCueAndEndAction() {
+        val screenHeight = 320
+        val topMargin = 16
+        val actionAndInsets = 92
+        val panelHeight = MemberNightSizing.availableNightHeight(screenHeight, topMargin, actionAndInsets)
+        val wakeHeight = 28
+        val cueHeight = 20
+        val spacing = 12
+        val clockHeight = MemberNightSizing.availableClockHeight(panelHeight, wakeHeight, cueHeight, spacing)
+        val clockSize = MemberNightSizing.clockTextSize(800f, clockHeight.toFloat(), 0f) { it * 0.4f }
+
+        assertEquals(212, panelHeight)
+        assertTrue(clockSize * 1.35f + wakeHeight + cueHeight + spacing <= panelHeight)
+        assertTrue(topMargin + panelHeight + actionAndInsets <= screenHeight)
+    }
 }

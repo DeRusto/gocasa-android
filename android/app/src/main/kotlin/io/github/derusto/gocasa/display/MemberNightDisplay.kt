@@ -89,12 +89,11 @@ internal class MemberNightDisplay(
             if (w <= 0 || h <= 0) return
             post {
                 if (w != width || h != height) return@post
-                resizeClock(w, h)
                 nextWake.setTextSize(TypedValue.COMPLEX_UNIT_SP, (h / activity.resources.displayMetrics.density * 0.075f).coerceIn(18f, 34f))
-                resizeNightContainer()
                 morningMessage.setTextSize(TypedValue.COMPLEX_UNIT_SP, (h / activity.resources.displayMetrics.density * 0.17f).coerceAtMost(w / activity.resources.displayMetrics.density * 0.105f))
                 wakeHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, (h / activity.resources.displayMetrics.density * 0.06f).coerceIn(20f, 32f))
                 nightHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, (h / activity.resources.displayMetrics.density * 0.04f).coerceIn(14f, 20f))
+                resizeNightContainer()
             }
         }
     }.apply {
@@ -102,9 +101,7 @@ internal class MemberNightDisplay(
         isFocusable = true
         setOnClickListener { tap() }
         addView(morning, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        addView(night, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply {
-            bottomMargin = activity.dp(92)
-        })
+        addView(night, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         addView(actions, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
             bottomMargin = activity.dp(28)
         })
@@ -214,11 +211,12 @@ internal class MemberNightDisplay(
                 wakeHint.setText(if (ringing) R.string.member_alarm_stop else R.string.member_wake_continue)
                 morning.shown(true)
                 cover.setBackgroundColor(WAKE_BACKGROUND)
-                if (changed && sunriseStartedAt != current.startedAt) {
+                if (changed && !settings.hasShownSunrise(current.startedAt)) {
                     sunriseStartedAt = current.startedAt
-                    settings.sunriseShownAt = current.startedAt
+                    settings.markSunriseShown(current.startedAt)
                     sunrise.startRise()
                 } else if (changed) {
+                    sunriseStartedAt = current.startedAt
                     sunrise.showRisen()
                 }
             }
@@ -247,7 +245,6 @@ internal class MemberNightDisplay(
         endNight.shown(nightLight || bright)
         pickAgain.shown(offline)
         clock.text = format.format(Date.from(now))
-        resizeClock(cover.width, cover.height)
         clock.setTextColor(if (bright) NIGHT_CLOCK_BRIGHT else NIGHT_CLOCK)
         nextWake.text = activity.getString(R.string.member_next_wake, format.format(Date.from(wake)))
         resizeNightContainer()
@@ -302,7 +299,7 @@ internal class MemberNightDisplay(
 
     private fun resizeClock(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
-        val size = MemberNightSizing.clockTextSize(width.toFloat(), height.toFloat(), activity.dp(92).toFloat()) {
+        val size = MemberNightSizing.clockTextSize(width.toFloat(), height.toFloat(), 0f) {
             clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, it)
             clock.paint.measureText(clock.text.toString())
         }
@@ -314,17 +311,22 @@ internal class MemberNightDisplay(
     }
 
     private fun resizeNightContainer() {
-        val clockHeight = clock.layoutParams?.height?.takeIf { it > 0 } ?: (clock.textSize * 1.35f).toInt()
+        val width = cover.width
+        val height = cover.height
+        if (width <= 0 || height <= 0) return
+        val topMargin = activity.dp(16)
+        val actionHeight = actions.height.takeIf { it > 0 } ?: activity.dp(48)
+        val bottomReserve = actionHeight + activity.dp(28) + activity.dp(16)
+        val availableHeight = MemberNightSizing.availableNightHeight(height, topMargin, bottomReserve)
         val wakeHeight = (nextWake.textSize * 1.45f).toInt()
         val hintHeight = if (nightLight) (nightHint.textSize * 1.45f).toInt() else 0
-        val availableHeight = (cover.height - activity.dp(92)).coerceAtLeast(activity.dp(120))
+        val clockSpace = MemberNightSizing.availableClockHeight(availableHeight, wakeHeight, hintHeight, activity.dp(12))
+        resizeClock(width, clockSpace)
         night.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            maxOf(availableHeight, clockHeight + wakeHeight + hintHeight + activity.dp(12)),
-            Gravity.CENTER,
-        ).apply {
-            bottomMargin = activity.dp(92)
-        }
+            availableHeight,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+        ).apply { this.topMargin = topMargin }
     }
 
     /** Small native sunrise; no bitmap, video, or continuously running redraw loop. */
@@ -463,12 +465,18 @@ internal class MemberNightDisplay(
     }
 }
 
-/** Fits the clock to both dimensions while reserving room for the End Night touch target. */
+/** Fits the clock and labels within the Night panel left above the End Night action. */
 internal object MemberNightSizing {
     fun clockTextSize(width: Float, height: Float, reservedBottom: Float, measureAt: (Float) -> Float): Float {
-        val availableHeight = (height - reservedBottom).coerceAtLeast(120f)
+        val availableHeight = (height - reservedBottom).coerceAtLeast(0f)
         val size = minOf(availableHeight * 0.52f, width * 0.20f)
         val measured = measureAt(size)
         return if (measured > width * 0.86f) size * (width * 0.86f / measured) else size
     }
+
+    fun availableNightHeight(screenHeight: Int, topMargin: Int, bottomReserve: Int) =
+        (screenHeight - topMargin - bottomReserve).coerceAtLeast(0)
+
+    fun availableClockHeight(panelHeight: Int, wakeHeight: Int, hintHeight: Int, spacing: Int) =
+        (panelHeight - wakeHeight - hintHeight - spacing).coerceAtLeast(0)
 }

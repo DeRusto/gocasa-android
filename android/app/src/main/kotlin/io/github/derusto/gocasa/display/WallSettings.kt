@@ -1,11 +1,15 @@
 package io.github.derusto.gocasa.display
 
 import android.content.Context
+import android.util.Log
 import io.github.derusto.gocasa.display.camerawake.DEFAULT_WAKE_SENSITIVITY
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.update.LatestRelease
 import java.time.Instant
 import java.time.ZoneId
+
+private const val MAX_REMEMBERED_SUNRISES = 8
+private val SUNRISE_STATE_WRITE_LOCK = Any()
 
 /** Per-device values shared by the Wall Activity and Display settings. */
 internal class WallSettings(private val context: Context) {
@@ -95,13 +99,39 @@ internal class WallSettings(private val context: Context) {
     }
 
     /** The Wake whose one-shot sun animation has already started, including across process restarts. */
-    var sunriseShownAt: Instant?
+    val sunriseShownAt: Instant?
         get() = timestamp("sunriseShownAt")
-        set(value) {
-            preferences.edit().apply {
-                if (value == null) remove("sunriseShownAt") else putLong("sunriseShownAt", value.toEpochMilli())
-            }.commit()
+
+    fun hasShownSunrise(at: Instant) = at.toEpochMilli().toString() in
+        preferences.getStringSet("sunriseShownWakes", emptySet()).orEmpty() || sunriseShownAt == at
+
+    fun markSunriseShown(at: Instant) {
+        val key = at.toEpochMilli().toString()
+        val wakes = preferences.getStringSet("sunriseShownWakes", emptySet()).orEmpty().toMutableSet().apply { add(key) }
+            .sortedByDescending(String::toLong).take(MAX_REMEMBERED_SUNRISES).toSet()
+        val editor = preferences.edit()
+            .putLong("sunriseShownAt", at.toEpochMilli())
+            .putStringSet("sunriseShownWakes", wakes)
+        // SharedPreferences.apply updates the in-memory value immediately, so a recreated
+        // Activity won't replay. Commit on a worker so Wake delivery and alarm startup stay clear.
+        editor.apply()
+        Thread({
+            synchronized(SUNRISE_STATE_WRITE_LOCK) {
+                val latest = preferences.getLong("sunriseShownAt", at.toEpochMilli())
+                val latestWakes = preferences.getStringSet("sunriseShownWakes", wakes).orEmpty().toSet()
+                if (!preferences.edit()
+                        .putLong("sunriseShownAt", latest)
+                        .putStringSet("sunriseShownWakes", latestWakes)
+                        .commit()
+                ) {
+                    Log.e("WallSettings", "Could not persist the Member sunrise marker")
+                }
+            }
+        }, "member-sunrise-state").apply {
+            isDaemon = true
+            start()
         }
+    }
 
     fun wakeAlarmApplies(at: Instant, now: Instant): Boolean {
         if (displayMode != DisplayMode.MEMBER) return false

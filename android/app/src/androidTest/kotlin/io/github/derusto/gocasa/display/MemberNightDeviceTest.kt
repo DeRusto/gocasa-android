@@ -39,11 +39,11 @@ class MemberNightDeviceTest {
     private val alarms = context.getSystemService(AlarmManager::class.java)
     private val power = context.getSystemService(PowerManager::class.java)
     private lateinit var server: FakeGoCasa
-    private var animatorScale = "1"
+    private var animatorScale: String? = null
 
     @Before
     fun setUp() {
-        animatorScale = device.shell("settings get global animator_duration_scale").trim().takeIf { it.isNotEmpty() && it != "null" } ?: "1"
+        animatorScale = device.shell("settings get global animator_duration_scale").trim().takeIf { it.isNotEmpty() && it != "null" }
         context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
         server = FakeGoCasa(context, "Member display fixture")
         server.pageScript = """
@@ -64,7 +64,11 @@ class MemberNightDeviceTest {
 
     @After
     fun cleanUp() {
-        device.shell("settings put global animator_duration_scale $animatorScale")
+        if (animatorScale == null) {
+            device.shell("settings delete global animator_duration_scale")
+        } else {
+            device.shell("settings put global animator_duration_scale $animatorScale")
+        }
         device.shell("input keyevent KEYCODE_WAKEUP")
         settings.displayMode = DisplayMode.WALL
         device.finishAll()
@@ -83,6 +87,7 @@ class MemberNightDeviceTest {
         val nightClock = device.find(display.window.decorView) {
             it is TextView && it.text.toString().contains(":")
         } as TextView
+        assertFullyVisible(display, nightClock.text.toString())
         assertTrue("Night clock text was unexpectedly short: ${nightClock.text}", nightClock.text.toString().length >= 5)
         if (device.canCheckLandscapePinPadFit()) {
             assertTrue("Night clock should fill much of the Echo Show landscape screen", nightClock.textSize / display.resources.displayMetrics.density >= 100f)
@@ -198,6 +203,7 @@ class MemberNightDeviceTest {
 
     @Test
     fun sunrisePlaysOnceWithAlarmAndTapAnywhereStillDismissesIt() {
+        device.shell("settings put global animator_duration_scale 1")
         val wake = nextMinuteSoon()
         val night = MemberSchedule(bedtime = wake.minusHours(10), wakeTime = wake, alarm = true)
         scheduleBoth(night)
@@ -232,6 +238,9 @@ class MemberNightDeviceTest {
         device.screenshot("ga27-alarm", expectedBackground = 0xFF226345.toInt())
 
         device.instrumentation.runOnMainSync { awake.recreate() }
+        assertTrue("Activity recreation should produce a new instance", device.waitUntil(10_000) {
+            device.resumed()?.let { it is WallActivity && it !== awake } == true
+        })
         val recreated = checkNotNull(device.waitForResumed(WallActivity::class.java))
         assertTrue(device.waitFor(recreated) { device.shownText(it, "Tap anywhere to stop alarm") })
         val restoredSun = checkNotNull(device.find(recreated.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
@@ -255,6 +264,7 @@ class MemberNightDeviceTest {
 
     @Test
     fun dismissingWakeDuringSunriseStopsAnimation() {
+        device.shell("settings put global animator_duration_scale 1")
         val wake = nextMinuteSoon()
         scheduleBoth(MemberSchedule(bedtime = wake.minusHours(10), wakeTime = wake, alarm = false))
         val display = launchWithMemberPage()
