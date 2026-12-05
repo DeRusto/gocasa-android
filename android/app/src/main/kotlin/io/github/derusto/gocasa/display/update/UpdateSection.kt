@@ -6,12 +6,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.derusto.gocasa.display.BuildConfig
 import io.github.derusto.gocasa.display.R
 import io.github.derusto.gocasa.display.setup.button
+import io.github.derusto.gocasa.display.setup.dp
+import io.github.derusto.gocasa.display.setup.sectionTitle
 import io.github.derusto.gocasa.display.setup.shown
 import io.github.derusto.gocasa.display.setup.text
 
@@ -32,17 +36,21 @@ internal class UpdateSection(private val activity: Activity) {
     private var installGrantReturned = false
     private val onCheck = { if (!busy) refresh() }
 
-    /** The section's first view, to scroll to. */
-    lateinit var heading: TextView
+    /** The section's view, to scroll to. */
+    lateinit var heading: View
         private set
 
     fun addTo(parent: LinearLayout) = with(parent) {
-        heading = text(size = 22f, top = 32, value = activity.getString(R.string.settings_updates_title))
-        text(size = 15f, value = activity.getString(R.string.settings_version, BuildConfig.VERSION_NAME))
-        status = text(size = 15f)
-        val buttons = LinearLayout(activity).also(::addView)
-        checkNow = buttons.button(R.string.update_check_now, ::check)
-        update = buttons.button(R.string.update_install, ::update)
+        val section = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
+        heading = section
+        val info = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        info.sectionTitle(R.string.settings_updates_title, top = 0)
+        info.text(size = 15f, top = 2, value = activity.getString(R.string.settings_version, BuildConfig.VERSION_NAME))
+        status = info.text(size = 15f, top = 2)
+        section.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        checkNow = section.button(R.string.update_check_now, roomy = true, onClick = ::check)
+        update = section.button(R.string.update_install, roomy = true, onClick = ::update)
+        addView(section, LinearLayout.LayoutParams(-1, -2).apply { topMargin = activity.dp(20) })
         UpdateChecks.addListener(onCheck)
         refresh()
         finishInstallGrant()
@@ -55,6 +63,7 @@ internal class UpdateSection(private val activity: Activity) {
             offered != null -> activity.getString(R.string.update_available, offered.version)
             else -> ""
         }
+        status.shown(status.text.isNotEmpty())
         checkNow.isEnabled = !busy
         update.isEnabled = !busy
         update.shown(offered != null)

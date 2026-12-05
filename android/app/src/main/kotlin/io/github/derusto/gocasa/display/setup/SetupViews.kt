@@ -4,6 +4,8 @@ import android.content.Context
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.SeekBar
 import android.widget.TextView
 import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.R
@@ -54,12 +56,50 @@ internal fun LinearLayout.text(size: Float = 18f, color: Int? = null, top: Int =
         setPadding(0, context.dp(top), 0, 0)
     }.also(::addView)
 
-internal fun LinearLayout.button(label: Int, onClick: () -> Unit) = Button(context).apply {
+/** The smallest comfortable touch target. */
+internal const val TOUCH_TARGET_DP = 48
+
+/** A [Button] in the layout; [roomy] makes it a full 48 dp touch target. */
+internal fun LinearLayout.button(label: Int, roomy: Boolean = false, onClick: () -> Unit) = Button(context).apply {
     text = context.getString(label)
+    if (roomy) minHeight = context.dp(TOUCH_TARGET_DP)
     setOnClickListener { onClick() }
 }.also {
     addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 }
+
+internal fun LinearLayout.radio(label: Int) = RadioButton(context).apply {
+    setText(label)
+    textSize = 17f
+    minHeight = context.dp(TOUCH_TARGET_DP)
+}
+
+/** A section title; Display settings' screens are short, so titles stay compact. */
+internal fun LinearLayout.sectionTitle(label: Int, top: Int = 20) =
+    text(size = 20f, top = top, value = context.getString(label))
+
+/** A [row] of two equal columns, to use the width of a landscape screen. */
+internal fun LinearLayout.columns(gap: Int = 24, left: LinearLayout.() -> Unit, right: LinearLayout.() -> Unit) {
+    val row = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        isBaselineAligned = false
+    }
+    fun column(endMargin: Int, build: LinearLayout.() -> Unit) = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        build()
+    }.also { row.addView(it, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = endMargin } ) }
+    column(context.dp(gap), left)
+    column(0, right)
+    addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+}
+
+/** A thicker track, so a slider is easy to see. Add it with [sliderParams] for a 48 dp touch height. */
+internal fun SeekBar.roomy() {
+    progressDrawable = context.getDrawable(R.drawable.settings_slider_track)
+    splitTrack = false
+}
+
+internal fun Context.sliderParams() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(TOUCH_TARGET_DP))
 
 internal fun View.shown(show: Boolean) {
     visibility = if (show) View.VISIBLE else View.GONE

@@ -33,6 +33,9 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String? 
     private val failedMemberRequests = AtomicInteger()
     val memberPageFailures get() = failedMemberRequests.get()
     @Volatile var miaAvailable = true
+
+    /** Extra active Members after Mia and Sam, to test a longer household. */
+    @Volatile var extraMembers = 0
     @Volatile var pinResult = "yes"
     @Volatile var pinChecks = 0
 
@@ -92,7 +95,10 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String? 
                         "proxy error"
                     } else if (isMembers) {
                         val mia = """{"id":3,"name":"Mia","color":"#f4a261","avatarUrl":null,"admin":false},"""
-                        """[${if (miaAvailable) mia else ""}{"id":1,"name":"Sam","color":"#2a9d8f","avatarUrl":null,"admin":true}]"""
+                        val extra = (1..extraMembers).joinToString("") {
+                            ",{\"id\":${10 + it},\"name\":\"Member ${it + 3}\",\"color\":\"#264653\",\"avatarUrl\":null,\"admin\":false}"
+                        }
+                        """[${if (miaAvailable) mia else ""}{"id":1,"name":"Sam","color":"#2a9d8f","avatarUrl":null,"admin":true}$extra]"""
                     } else if (isPin) {
                         val length = headers.first { it.startsWith("Content-Length:", ignoreCase = true) }
                             .substringAfter(':').trim().toInt()

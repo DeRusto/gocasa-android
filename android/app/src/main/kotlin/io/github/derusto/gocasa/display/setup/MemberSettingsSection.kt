@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.TimePickerDialog
 import android.media.AudioManager
 import android.text.format.DateFormat
+import android.view.Gravity
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -28,19 +29,33 @@ internal class MemberSettingsSection(
 
     fun addTo(parent: LinearLayout) = with(parent) {
         val saved = settings.memberSettings
-        text(size = 22f, top = 24, value = context.getString(R.string.member_settings_title))
-        schedule(R.string.member_weekdays, saved.weekday) { weekday ->
-            settings.memberSettings = settings.memberSettings.copy(weekday = weekday)
-        }
-        schedule(R.string.member_weekends, saved.weekend) { weekend ->
-            settings.memberSettings = settings.memberSettings.copy(weekend = weekend)
-        }
-        alarmVolume()
-        toggle(R.string.member_night_light, saved.nightLight) { nightLight ->
-            settings.memberSettings = settings.memberSettings.copy(nightLight = nightLight)
-        }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = activity.dp(16) }
-        sleepSound(saved.sleepSound)
-        sleepVolume(saved.sleepVolume)
+        sectionTitle(R.string.member_settings_title)
+        columns(
+            left = {
+                schedule(R.string.member_weekdays, saved.weekday) { weekday ->
+                    settings.memberSettings = settings.memberSettings.copy(weekday = weekday)
+                }
+            },
+            right = {
+                schedule(R.string.member_weekends, saved.weekend) { weekend ->
+                    settings.memberSettings = settings.memberSettings.copy(weekend = weekend)
+                }
+            },
+        )
+        columns(
+            left = {
+                alarmVolume()
+                toggle(R.string.member_night_light, saved.nightLight) { nightLight ->
+                    settings.memberSettings = settings.memberSettings.copy(nightLight = nightLight)
+                }
+            },
+            right = {
+                val volume = sleepVolume(saved.sleepVolume)
+                sleepSound(saved.sleepSound, volume)
+                // The volume sits under the sound choice, and only matters while a sound is chosen.
+                addView(volume, LinearLayout.LayoutParams(-1, -2))
+            },
+        )
     }
 
     fun close() {
@@ -49,7 +64,7 @@ internal class MemberSettingsSection(
     }
 
     private fun LinearLayout.schedule(title: Int, initial: MemberSchedule, save: (MemberSchedule) -> Unit) {
-        text(size = 18f, top = 16, value = context.getString(title))
+        text(size = 18f, top = 12, value = context.getString(title))
         var schedule = initial
         timeButton(title, R.string.member_bedtime, initial.bedtime) { time ->
             schedule = schedule.copy(bedtime = time)
@@ -69,7 +84,8 @@ internal class MemberSettingsSection(
 
     private fun LinearLayout.timeButton(dayGroup: Int, label: Int, initial: LocalTime, save: (LocalTime) -> Unit) {
         var time = initial
-        val button = button(label) { }
+        val button = button(label, roomy = true) { }
+        button.layoutParams = LinearLayout.LayoutParams(-1, -2)
         val is24Hour = DateFormat.is24HourFormat(context)
         val locale = resources.configuration.locales[0]
         val pattern = DateFormat.getBestDateTimePattern(locale, if (is24Hour) "Hm" else "hm")
@@ -98,13 +114,16 @@ internal class MemberSettingsSection(
     private fun LinearLayout.toggle(label: Int, checked: Boolean, save: (Boolean) -> Unit) =
         Switch(context).apply {
             setText(label)
+            textSize = 17f
             isChecked = checked
-            minHeight = context.dp(48)
+            minHeight = context.dp(TOUCH_TARGET_DP)
             setOnCheckedChangeListener { _, value -> save(value) }
-        }.also { addView(it, LinearLayout.LayoutParams(-2, -2)) }
+        }.also { addView(it, LinearLayout.LayoutParams(-1, -2)) }
 
-    private fun LinearLayout.sleepSound(current: SleepSound) {
-        val label = text(size = 18f, top = 16, value = context.getString(R.string.member_sleep_sound))
+    private fun LinearLayout.sleepSound(current: SleepSound, volume: View) {
+        val row = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        val label = row.text(size = 18f, top = 0, value = context.getString(R.string.member_sleep_sound))
+            .also { row.removeView(it); row.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
         val sounds = SleepSound.entries
         val names = sounds.map { sound ->
             context.getString(when (sound) {
@@ -114,10 +133,11 @@ internal class MemberSettingsSection(
                 SleepSound.WAVES -> R.string.member_sleep_waves
             })
         }
-        addView(Spinner(context).apply {
+        volume.shown(current != SleepSound.OFF)
+        row.addView(Spinner(context).apply {
             id = View.generateViewId()
             label.labelFor = id
-            minimumHeight = context.dp(48)
+            minimumHeight = context.dp(TOUCH_TARGET_DP)
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_item, names).apply {
                 setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             }
@@ -127,19 +147,24 @@ internal class MemberSettingsSection(
                     val saved = settings.memberSettings
                     val sound = sounds[position]
                     if (sound != saved.sleepSound) settings.memberSettings = saved.copy(sleepSound = sound)
+                    volume.shown(sound != SleepSound.OFF)
                 }
 
                 override fun onNothingSelected(parent: AdapterView<*>) = Unit
             }
-        }, LinearLayout.LayoutParams(-2, -2))
+        }, LinearLayout.LayoutParams(context.dp(180), context.dp(TOUCH_TARGET_DP)))
+        addView(row, LinearLayout.LayoutParams(-1, -2))
     }
 
-    private fun LinearLayout.sleepVolume(current: Int) {
-        val valueLabel = text(size = 16f)
+    /** The sleep volume label and slider, one view so they can be hidden together. */
+    private fun LinearLayout.sleepVolume(current: Int): LinearLayout {
+        val group = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val valueLabel = group.text(size = 16f, top = 4)
         showVolume(valueLabel, current)
-        addView(SeekBar(context).apply {
+        group.addView(SeekBar(context).apply {
             id = View.generateViewId()
             valueLabel.labelFor = id
+            roomy()
             min = MemberSettings.VOLUME_RANGE.first
             max = MemberSettings.VOLUME_RANGE.last
             progress = current
@@ -153,22 +178,26 @@ internal class MemberSettingsSection(
                 override fun onStartTrackingTouch(bar: SeekBar) = Unit
                 override fun onStopTrackingTouch(bar: SeekBar) = Unit
             })
-        }, LinearLayout.LayoutParams(-1, -2))
+        }, context.sliderParams())
+        return group
     }
 
     private fun LinearLayout.alarmVolume() {
         val audio = context.getSystemService(AudioManager::class.java)
         val stream = AudioManager.STREAM_ALARM
-        val label = text(size = 16f, top = 16, value = context.getString(R.string.member_alarm_volume))
+        val label = text(size = 16f, top = 12)
         addView(SeekBar(context).apply {
             id = View.generateViewId()
             label.labelFor = id
+            roomy()
             min = audio.getStreamMinVolume(stream)
             max = audio.getStreamMaxVolume(stream)
             progress = audio.getStreamVolume(stream)
+            showAlarmVolume(label, progress, max)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
                     if (fromUser) audio.setStreamVolume(stream, value, 0)
+                    showAlarmVolume(label, value, bar.max)
                 }
 
                 override fun onStartTrackingTouch(bar: SeekBar) = Unit
@@ -176,7 +205,11 @@ internal class MemberSettingsSection(
                     bar.progress = audio.getStreamVolume(stream)
                 }
             })
-        }, LinearLayout.LayoutParams(-1, -2))
+        }, context.sliderParams())
+    }
+
+    private fun showAlarmVolume(label: TextView, value: Int, max: Int) {
+        label.text = activity.getString(R.string.member_alarm_volume_value, value, max)
     }
 
     private fun showVolume(label: TextView, value: Int) {

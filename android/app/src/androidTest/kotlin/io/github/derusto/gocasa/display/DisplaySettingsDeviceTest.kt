@@ -197,7 +197,8 @@ class DisplaySettingsDeviceTest {
             sleepSound = SleepSound.RAIN,
             sleepVolume = 73,
         )
-        assertTrue(device.waitUntil(5_000) { WallSettings(context).memberSettings == expected })
+        device.waitUntil(5_000) { WallSettings(context).memberSettings == expected }
+        assertEquals(expected, WallSettings(context).memberSettings)
         device.clickButton(screen, "Back to display")
         assertTrue(device.waitUntil(5_000) { screen.isDestroyed })
 

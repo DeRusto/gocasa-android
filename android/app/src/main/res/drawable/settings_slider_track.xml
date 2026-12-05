@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A thick, rounded slider track, easier to see and aim at than the default hairline. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@android:id/background"
+        android:height="10dp"
+        android:gravity="center_vertical">
+        <shape android:shape="rectangle">
+            <corners android:radius="5dp" />
+            <size android:height="10dp" />
+            <solid android:color="#FF5F6368" />
+        </shape>
+    </item>
+    <item
+        android:id="@android:id/secondaryProgress"
+        android:height="10dp"
+        android:gravity="center_vertical">
+        <clip>
+            <shape android:shape="rectangle">
+                <corners android:radius="5dp" />
+                <size android:height="10dp" />
+                <solid android:color="#FFFFB74D" />
+            </shape>
+        </clip>
+    </item>
+    <item
+        android:id="@android:id/progress"
+        android:height="10dp"
+        android:gravity="center_vertical">
+        <clip>
+            <shape android:shape="rectangle">
+                <corners android:radius="5dp" />
+                <size android:height="10dp" />
+                <solid android:color="#FF4DB6AC" />
+            </shape>
+        </clip>
+    </item>
+</layer-list>
