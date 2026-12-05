@@ -28,31 +28,48 @@ internal class AdminPinGate(
     private val pin = StringBuilder()
     private var admins = emptyList<DisplayMember>()
     private var busy = false
+    private val sideBySide = context.resources.configuration.screenWidthDp >= TWO_COLUMN_MIN_WIDTH
     private val content = LinearLayout(context).apply {
+        orientation = if (sideBySide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        val horizontalPadding = context.dp(20)
+        val verticalPadding = context.dp(if (sideBySide) 8 else 20)
+        setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
+    }
+    val view = ScrollView(context).apply {
+        isFillViewport = sideBySide
+        addView(content)
+    }
+    private val details = column(width = 304)
+    init {
+        details.text(size = 28f, top = 0, value = context.getString(title))
+        details.text(top = 4, value = context.getString(prompt))
+    }
+
+    private val entry = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        val pad = context.dp(24)
-        setPadding(pad, pad, pad, pad)
+        details.addView(this, LinearLayout.LayoutParams(-1, -2))
     }
-    val view = ScrollView(context).apply { addView(content) }
-    private val status = content.run {
-        text(size = 28f, top = 0, value = context.getString(title))
-        text(value = context.getString(prompt))
-        text(size = 16f).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
-    }
-    private val retry = content.button(R.string.admin_pin_retry) { loadAdmins() }
-    private val form = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        content.addView(this, LinearLayout.LayoutParams(context.dp(300), -2))
-    }
-    private val adminLabel = form.text(size = 16f, value = context.getString(R.string.admin_pin_admin))
+    private val adminLabel = entry.text(size = 16f, value = context.getString(R.string.admin_pin_admin))
     private val people = Spinner(context).apply {
         id = View.generateViewId()
         adminLabel.labelFor = id
         minimumHeight = context.dp(48)
-        form.addView(this, LinearLayout.LayoutParams(-1, -2))
+        entry.addView(this, LinearLayout.LayoutParams(-1, -2))
     }
-    private val mask = form.text(size = 24f).apply { gravity = Gravity.CENTER }
-    private val keypad = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also(form::addView)
+    private val mask = entry.text(size = 24f, top = 0).apply {
+        gravity = Gravity.CENTER
+        minHeight = context.dp(32)
+    }
+    private val status = details.text(size = 16f, top = 4).apply {
+        if (sideBySide) minHeight = context.dp(60)
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    private val retry = details.button(R.string.admin_pin_retry) { loadAdmins() }
+    private val controls = column(width = 320, startMargin = 24)
+    private val keypad = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+    }.also(controls::addView)
     private val keys = mutableListOf<Button>()
     private val submit: Button
 
@@ -62,6 +79,7 @@ internal class AdminPinGate(
             for (key in row) {
                 val button = Button(context).apply {
                     text = key.toString()
+                    textSize = 22f
                     when (key) {
                         ' ' -> visibility = View.INVISIBLE
                         '⌫' -> contentDescription = context.getString(R.string.admin_pin_delete)
@@ -75,18 +93,45 @@ internal class AdminPinGate(
                         renderInput()
                     }
                 }
-                line.addView(button, LinearLayout.LayoutParams(0, context.dp(48), 1f))
+                line.addView(button, LinearLayout.LayoutParams(0, context.dp(54), 1f))
                 keys += button
             }
         }
-        submit = form.button(submitLabel) { verify() }
-        content.button(R.string.settings_back_to_display, onClose)
+        val actions = LinearLayout(context).apply {
+            orientation = if (sideBySide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        }.also(controls::addView)
+        val cancel = actions.button(R.string.settings_back_to_display, onClose)
+        submit = actions.button(submitLabel) { verify() }
+        for (action in listOf(cancel, submit)) {
+            action.minHeight = context.dp(52)
+            action.layoutParams = if (sideBySide) {
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            } else {
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
+        }
         loadAdmins()
         renderInput()
     }
 
+    private fun column(width: Int, startMargin: Int = 0) = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        content.addView(this, LinearLayout.LayoutParams(
+            if (sideBySide) context.dp(width) else LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            if (sideBySide) marginStart = context.dp(startMargin)
+        })
+    }
+
+    private fun showEntry(show: Boolean) {
+        entry.shown(show)
+        keypad.shown(show)
+        submit.shown(show)
+    }
+
     private fun loadAdmins() {
-        form.shown(false)
+        showEntry(false)
         retry.shown(false)
         val client = api ?: return showUnavailable()
         status.setText(R.string.admin_pin_loading)
@@ -105,7 +150,7 @@ internal class AdminPinGate(
                     context, android.R.layout.simple_spinner_item, admins.map { it.name },
                 ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
                 status.text = ""
-                form.shown(true)
+                showEntry(true)
             }
         }
     }
@@ -160,6 +205,8 @@ internal class AdminPinGate(
     }
 
     private companion object {
+        // Allow room for the columns, their padding, and the Night dialog's window insets.
+        const val TWO_COLUMN_MIN_WIDTH = 720
         const val MIN_PIN_LENGTH = 4
         const val MAX_PIN_LENGTH = 8
     }
