@@ -125,17 +125,21 @@ class DisplaySettingsDeviceTest {
         val touchSlop = ViewConfiguration.get(display).scaledTouchSlop
         val cornerEdge = display.dp(64)
 
-        holdCorner(display, topLeft = true, millis = 3600, verticalInset = cornerEdge + touchSlop + 2)
-        assertTrue(
-            "A hold beyond the corner and its touch tolerance leaves the Member page open",
-            device.resumed() === display,
-        )
-
+        // Test the eligible hold first, before a WebView long press can open text selection.
         holdCorner(display, topLeft = true, millis = 3600, verticalInset = cornerEdge + touchSlop / 2)
         val pin = checkNotNull(device.waitForResumed(DisplaySettingsActivity::class.java, 5_000)) {
             "Member settings did not open for a hold within touch tolerance of the top-left corner"
         }
         assertLocked(pin)
+        device.clickButton(pin, "Back to display")
+        assertTrue(device.waitUntil(5_000) { pin.isDestroyed && device.resumed() === display })
+        device.instrumentation.uiAutomation.waitForIdle(1_000, 5_000)
+
+        holdCorner(display, topLeft = true, millis = 3600, verticalInset = cornerEdge + touchSlop + 2)
+        assertTrue(
+            "A hold beyond the corner and its touch tolerance leaves the Member page open",
+            device.resumed() === display,
+        )
     }
 
     @Test
