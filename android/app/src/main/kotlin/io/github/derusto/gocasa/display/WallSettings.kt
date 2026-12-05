@@ -1,6 +1,8 @@
 package io.github.derusto.gocasa.display
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import io.github.derusto.gocasa.display.camerawake.DEFAULT_WAKE_SENSITIVITY
 import io.github.derusto.gocasa.display.server.SavedServer
@@ -10,6 +12,7 @@ import java.time.ZoneId
 
 private const val MAX_REMEMBERED_SUNRISES = 8
 private val SUNRISE_STATE_WRITE_LOCK = Any()
+private val pendingSunriseWrites = mutableMapOf<String, MutableList<(Boolean) -> Unit>>()
 
 /** Per-device values shared by the Wall Activity and Display settings. */
 internal class WallSettings(private val context: Context) {
@@ -98,39 +101,58 @@ internal class WallSettings(private val context: Context) {
         preferences.edit().putLong("dismissedWakeAt", startedAt.toEpochMilli()).apply()
     }
 
-    /** The Wake whose one-shot sun animation has already started, including across process restarts. */
+    /** The Wake claimed for its one-shot sun animation, persisted across process restarts. */
     val sunriseShownAt: Instant?
         get() = timestamp("sunriseShownAt")
 
-    fun hasShownSunrise(at: Instant) = at.toEpochMilli().toString() in
-        preferences.getStringSet("sunriseShownWakes", emptySet()).orEmpty() || sunriseShownAt == at
-
-    fun markSunriseShown(at: Instant) {
+    fun hasShownSunrise(at: Instant): Boolean {
         val key = at.toEpochMilli().toString()
-        val wakes = preferences.getStringSet("sunriseShownWakes", emptySet()).orEmpty().toMutableSet().apply { add(key) }
-            .sortedByDescending(String::toLong).take(MAX_REMEMBERED_SUNRISES).toSet()
-        val editor = preferences.edit()
-            .putLong("sunriseShownAt", at.toEpochMilli())
-            .putStringSet("sunriseShownWakes", wakes)
-        // SharedPreferences.apply updates the in-memory value immediately, so a recreated
-        // Activity won't replay. Commit on a worker so Wake delivery and alarm startup stay clear.
-        editor.apply()
+        return synchronized(SUNRISE_STATE_WRITE_LOCK) {
+            key in pendingSunriseWrites || key in preferences.getStringSet("sunriseShownWakes", emptySet()).orEmpty() ||
+                sunriseShownAt == at
+        }
+    }
+
+    /** Returns false if this Wake is already durable; otherwise calls back after the durable write. */
+    fun markSunriseShown(at: Instant, onPersisted: (Boolean) -> Unit): Boolean {
+        val key = at.toEpochMilli().toString()
+        synchronized(SUNRISE_STATE_WRITE_LOCK) {
+            val savedWakes = preferences.getStringSet("sunriseShownWakes", emptySet()).orEmpty()
+            if (key in savedWakes || sunriseShownAt == at) return false
+            val existing = pendingSunriseWrites[key]
+            if (existing != null) {
+                existing += onPersisted
+                return true
+            }
+            pendingSunriseWrites[key] = mutableListOf(onPersisted)
+        }
+
         Thread({
-            synchronized(SUNRISE_STATE_WRITE_LOCK) {
-                val latest = preferences.getLong("sunriseShownAt", at.toEpochMilli())
-                val latestWakes = preferences.getStringSet("sunriseShownWakes", wakes).orEmpty().toSet()
-                if (!preferences.edit()
-                        .putLong("sunriseShownAt", latest)
-                        .putStringSet("sunriseShownWakes", latestWakes)
-                        .commit()
-                ) {
-                    Log.e("WallSettings", "Could not persist the Member sunrise marker")
+            val persisted = synchronized(SUNRISE_STATE_WRITE_LOCK) {
+                val latestWakes = preferences.getStringSet("sunriseShownWakes", emptySet()).orEmpty().toMutableSet()
+                    .apply { add(key) }
+                    .sortedByDescending(String::toLong).take(MAX_REMEMBERED_SUNRISES).toSet()
+                val latest = maxOf(preferences.getLong("sunriseShownAt", at.toEpochMilli()), at.toEpochMilli())
+                preferences.edit()
+                    .putLong("sunriseShownAt", latest)
+                    .putStringSet("sunriseShownWakes", latestWakes)
+                    .commit()
+            }
+            if (!persisted) Log.e("WallSettings", "Could not persist the Member sunrise marker")
+            val callbacks = synchronized(SUNRISE_STATE_WRITE_LOCK) {
+                pendingSunriseWrites.remove(key).orEmpty().toList()
+            }
+            Handler(Looper.getMainLooper()).post {
+                callbacks.forEach { callback ->
+                    runCatching { callback(persisted) }
+                        .onFailure { Log.e("WallSettings", "Could not finish the Member sunrise write", it) }
                 }
             }
         }, "member-sunrise-state").apply {
             isDaemon = true
             start()
         }
+        return true
     }
 
     fun wakeAlarmApplies(at: Instant, now: Instant): Boolean {

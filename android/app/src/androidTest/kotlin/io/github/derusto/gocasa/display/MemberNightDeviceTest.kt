@@ -15,6 +15,7 @@ import android.view.inspector.WindowInspector
 import android.webkit.WebView
 import android.widget.Button
 import android.widget.TextView
+import androidx.test.platform.app.InstrumentationRegistry
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.DeviceSetup
 import io.github.derusto.gocasa.display.setup.dp
@@ -40,6 +41,7 @@ class MemberNightDeviceTest {
     private val power = context.getSystemService(PowerManager::class.java)
     private lateinit var server: FakeGoCasa
     private var animatorScale: String? = null
+    private var leaveWakeForProcessRestartCheck = false
 
     @Before
     fun setUp() {
@@ -70,6 +72,10 @@ class MemberNightDeviceTest {
             device.shell("settings put global animator_duration_scale $animatorScale")
         }
         device.shell("input keyevent KEYCODE_WAKEUP")
+        if (leaveWakeForProcessRestartCheck) {
+            server.close()
+            return
+        }
         settings.displayMode = DisplayMode.WALL
         device.finishAll()
         server.close()
@@ -90,7 +96,11 @@ class MemberNightDeviceTest {
         assertFullyVisible(display, nightClock.text.toString())
         assertTrue("Night clock text was unexpectedly short: ${nightClock.text}", nightClock.text.toString().length >= 5)
         if (device.canCheckLandscapePinPadFit()) {
-            assertTrue("Night clock should fill much of the Echo Show landscape screen", nightClock.textSize / display.resources.displayMetrics.density >= 100f)
+            val minClockSizeDp = if (display.resources.configuration.screenHeightDp >= 360) 100f else 72f
+            assertTrue(
+                "Night clock should fill the available landscape height (${display.resources.configuration.screenHeightDp}dp)",
+                nightClock.textSize / display.resources.displayMetrics.density >= minClockSizeDp,
+            )
         }
         assertTrue(
             "Clock '${nightClock.text}' measures ${nightClock.paint.measureText(nightClock.text.toString())}px " +
@@ -219,7 +229,10 @@ class MemberNightDeviceTest {
         assertTrue(device.waitFor(awake) { device.shownText(it, "Tap anywhere to stop alarm") })
         assertFullyVisible(awake, "Good morning!")
         assertFullyVisible(awake, "Tap anywhere to stop alarm")
-        assertEquals(settings.resolveMemberNight(Instant.now()).startedAt, WallSettings(context).sunriseShownAt)
+        val wakeAt = settings.resolveMemberNight(Instant.now()).startedAt
+        assertTrue("The one-shot marker should be durable before sunrise motion starts", device.waitUntil(5_000) {
+            WallSettings(context).sunriseShownAt == wakeAt
+        })
 
         val sun = checkNotNull(device.find(awake.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
         fun progressOnMain(): Pair<Boolean, Float> {
@@ -228,6 +241,11 @@ class MemberNightDeviceTest {
             return result
         }
         assertTrue("Sunrise should start moving on Wake", device.waitUntil(3_000) { progressOnMain().first })
+        val wallPreferences = device.shell("run-as ${context.packageName} cat shared_prefs/wall.xml")
+        assertTrue(
+            "The sunrise marker should be written to disk before the animation begins",
+            wallPreferences.contains("<long name=\"sunriseShownAt\" value=\"${wakeAt.toEpochMilli()}\""),
+        )
         val startingProgress = progressOnMain().second
         Thread.sleep(500)
         assertTrue("Sun should rise smoothly instead of appearing at its final position", progressOnMain().second > startingProgress)
@@ -260,6 +278,25 @@ class MemberNightDeviceTest {
         assertTrue(device.waitFor(relaunched) { !device.shownText(it, "Good morning!") })
         recording.join(95_000)
         assertTrue("Sunrise screen recording should finish", !recording.isAlive)
+    }
+
+    @Test
+    fun prepareWakeForProcessRestartCheck() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("prepareWakeRestartProof") == "true")
+        val wake = nextMinuteSoon()
+        scheduleBoth(MemberSchedule(wakeTime = wake, alarm = false))
+        val display = launchWithMemberPage()
+        assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
+        val awake = checkNotNull(device.waitForResumed(WallActivity::class.java))
+        val sun = checkNotNull(device.find(awake.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+        assertTrue("The sunrise should finish before the process restart check", device.waitUntil(5_000) {
+            var settled = false
+            device.instrumentation.runOnMainSync { settled = !sun.isRising && sun.riseProgress == 1f }
+            settled
+        })
+        val wakeAt = settings.resolveMemberNight(Instant.now()).startedAt
+        assertEquals(wakeAt, settings.sunriseShownAt)
+        leaveWakeForProcessRestartCheck = true
     }
 
     @Test

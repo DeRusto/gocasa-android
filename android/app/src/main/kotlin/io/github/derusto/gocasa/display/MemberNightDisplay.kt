@@ -211,13 +211,19 @@ internal class MemberNightDisplay(
                 wakeHint.setText(if (ringing) R.string.member_alarm_stop else R.string.member_wake_continue)
                 morning.shown(true)
                 cover.setBackgroundColor(WAKE_BACKGROUND)
-                if (changed && !settings.hasShownSunrise(current.startedAt)) {
+                if (changed) {
                     sunriseStartedAt = current.startedAt
-                    settings.markSunriseShown(current.startedAt)
-                    sunrise.startRise()
-                } else if (changed) {
-                    sunriseStartedAt = current.startedAt
-                    sunrise.showRisen()
+                    val wakeAt = current.startedAt
+                    val shouldRise = settings.markSunriseShown(wakeAt) { persisted ->
+                        if (!persisted || !active || settings.displayMode != DisplayMode.MEMBER ||
+                            state?.screen != MemberScreen.WAKE || state?.startedAt != wakeAt
+                        ) {
+                            if (!persisted && active && state?.startedAt == wakeAt) sunrise.showRisen()
+                            return@markSunriseShown
+                        }
+                        sunrise.startRise()
+                    }
+                    if (shouldRise) sunrise.showBelowHorizon() else sunrise.showRisen()
                 }
             }
         }
@@ -413,6 +419,13 @@ internal class MemberNightDisplay(
                 }
                 start()
             }
+        }
+
+        fun showBelowHorizon() {
+            animator?.cancel()
+            animator = null
+            rise = 0f
+            invalidate()
         }
 
         fun showRisen() {
