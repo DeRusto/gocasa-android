@@ -73,7 +73,7 @@ class MemberAlarmDeviceTest {
         val wake = scheduleWake(alarm = true)
         assertTrue(device.waitFor(display, 95_000) { device.shownText(it, "Good morning!") })
         assertTrue("An enabled alarm must play on USAGE_ALARM", device.waitUntil(5_000, ::alarmPlaying))
-        assertTrue(device.waitFor(display) { device.shownText(it, "Tap to stop alarm") })
+        assertTrue(device.waitFor(display) { device.shownText(it, context.getString(R.string.member_alarm_stop)) })
         assertTrue(power.isInteractive)
         assertEquals(alarmVolume, audio.getStreamVolume(AudioManager.STREAM_ALARM))
         assertEquals(mediaVolume, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
@@ -122,7 +122,7 @@ class MemberAlarmDeviceTest {
         val weekend = wake.dayOfWeek.value >= 6
         save(if (weekend) MemberSettings(enabled, disabled) else MemberSettings(disabled, enabled))
         assertEquals(wake.toInstant().toEpochMilli(), alarms.nextAlarmClock.triggerTime)
-        assertTrue(device.waitFor(display, 95_000) { device.shownText(it, "Tap to return to your page") })
+        assertTrue(device.waitFor(display, 95_000) { device.shownText(it, context.getString(R.string.member_wake_continue)) })
         assertTrue(device.waitUntil(5_000) { alarms.nextAlarmClock.triggerTime > wake.toInstant().toEpochMilli() })
         assertFalse("A silent Wake cannot start alarm audio", device.waitUntil(2_000, ::alarmPlaying))
         Log.i(HARDWARE_CHECK, "Disabled current schedule: green Wake appeared silently with the other schedule enabled")
@@ -142,11 +142,11 @@ class MemberAlarmDeviceTest {
         assertFalse("The replaced Wake time cannot ring", device.waitUntil(2_000, ::alarmPlaying))
 
         deliverWake(wake)
-        assertTrue(device.waitFor(display) { device.shownText(it, "Tap to stop alarm") })
+        assertTrue(device.waitFor(display) { device.shownText(it, context.getString(R.string.member_alarm_stop)) })
         val disabled = current.copy(alarm = false)
         save(MemberSettings(disabled, disabled))
         assertTrue(device.waitUntil(5_000) { !alarmPlaying() })
-        assertTrue(device.waitFor(display) { device.shownText(it, "Tap to return to your page") })
+        assertTrue(device.waitFor(display) { device.shownText(it, context.getString(R.string.member_wake_continue)) })
         save(MemberSettings(current, current))
         deliverWake(wake)
         assertFalse("The same Wake time cannot ring again", device.waitUntil(2_000, ::alarmPlaying))
@@ -164,7 +164,7 @@ class MemberAlarmDeviceTest {
         assertTrue(device.waitUntil(95_000) { System.currentTimeMillis() >= wake })
         device.instrumentation.runOnMainSync { MemberAlarms.schedule(context, settings) }
         assertEquals(delivery, alarms.nextAlarmClock.triggerTime)
-        assertTrue(device.waitFor(display, 15_000) { device.shownText(it, "Tap to stop alarm") })
+        assertTrue(device.waitFor(display, 15_000) { device.shownText(it, context.getString(R.string.member_alarm_stop)) })
         assertTrue(alarmPlaying())
         tapCenter(display)
         assertTrue(device.waitUntil(5_000) { !alarmPlaying() })
@@ -197,7 +197,7 @@ class MemberAlarmDeviceTest {
         save(MemberSettings(current, current))
         val display = device.launch(WallActivity::class.java)
         deliverWake(wake)
-        assertTrue(device.waitFor(display) { device.shownText(it, "Tap to stop alarm") })
+        assertTrue(device.waitFor(display) { device.shownText(it, context.getString(R.string.member_alarm_stop)) })
         val changed = current.copy(bedtime = wake.plusSeconds(60).atZone(zone).toLocalTime())
         save(MemberSettings(changed, changed))
         assertTrue(device.waitUntil(5_000) { !alarmPlaying() })
@@ -214,12 +214,12 @@ class MemberAlarmDeviceTest {
         }
         assertTrue("AlarmManager must start playback at Wake time", device.waitUntil(95_000, ::alarmPlaying))
         val started = SystemClock.elapsedRealtime()
-        assertTrue(device.waitFor(display) { device.shownText(it, "Tap to stop alarm") })
+        assertTrue(device.waitFor(display) { device.shownText(it, context.getString(R.string.member_alarm_stop)) })
         assertTrue(power.isInteractive)
         Log.i(HARDWARE_CHECK, "Scheduled Wake began playback and lit the screen (device-admin lock tested: $canLock)")
         // Android briefly marks the PCM player inactive as it wraps each chime.
         assertTrue("Alarm should stop without a tap", device.waitFor(display, 310_000) {
-            device.shownText(it, "Tap to return to your page")
+            device.shownText(it, context.getString(R.string.member_wake_continue))
         })
         val elapsed = SystemClock.elapsedRealtime() - started
         assertTrue("Alarm duration was ${elapsed}ms", elapsed in 295_000..310_000)
@@ -287,7 +287,7 @@ class MemberAlarmDeviceTest {
                 MemberAlarmReceiver().onReceive(context, timezoneChanged)
             }
             assertTrue("Entering the active Wake window must ring", device.waitUntil(5_000, ::alarmPlaying))
-            assertTrue(device.waitFor(display) { device.shownText(it, "Tap to stop alarm") })
+            assertTrue(device.waitFor(display) { device.shownText(it, context.getString(R.string.member_alarm_stop)) })
             tapCenter(display)
             assertTrue(device.waitUntil(5_000) { !alarmPlaying() })
             device.instrumentation.runOnMainSync { MemberAlarmReceiver().onReceive(context, timezoneChanged) }

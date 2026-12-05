@@ -79,6 +79,7 @@
     <string name="member_choose_another">Choose another Member</string>
     <string name="member_settings_title">Bedtime and Wake time</string>
     <string name="member_next_wake">Wake at %1$s</string>
+    <string name="member_night_brighten">Tap anywhere to brighten</string>
     <string name="member_good_morning">Good morning!</string>
     <string name="member_wake_continue">Tap anywhere to return to your page</string>
     <string name="member_end_night">End Night screen</string>

@@ -6,6 +6,7 @@ import android.app.Dialog
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
@@ -43,7 +44,7 @@ internal class MemberNightDisplay(
     private val idleDim = MemberIdleDim(activity.window)
     private var active = false
     private var state: MemberNightState? = null
-    internal var sunriseStartedAt: Instant? = restoredSunriseStartedAt
+    internal var sunriseStartedAt: Instant? = restoredSunriseStartedAt ?: settings.sunriseShownAt
         private set
     private var nightLight = true
     private var brightUntil = 0L
@@ -52,6 +53,10 @@ internal class MemberNightDisplay(
 
     private val clock = label(44f)
     private val nextWake = label(16f)
+    private val nightHint = label(14f).apply {
+        setText(R.string.member_night_brighten)
+        setTextColor(NIGHT_CLOCK)
+    }
     private val sunrise = SunriseView(activity)
     private val endNight = action(R.string.member_end_night, ::askToEndNight)
     private val pickAgain = action(R.string.unreachable_pick_again, pickServer)
@@ -60,6 +65,7 @@ internal class MemberNightDisplay(
         gravity = Gravity.CENTER
         addView(clock)
         addView(nextWake)
+        addView(nightHint)
     }
     private val wakeHint = label(18f)
     private val morningMessage = label(56f).apply { setText(R.string.member_good_morning) }
@@ -84,10 +90,11 @@ internal class MemberNightDisplay(
             post {
                 if (w != width || h != height) return@post
                 resizeClock(w, h)
-                nextWake.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.075f).coerceIn(activity.dp(18).toFloat(), activity.dp(34).toFloat()))
+                nextWake.setTextSize(TypedValue.COMPLEX_UNIT_SP, (h / activity.resources.displayMetrics.density * 0.075f).coerceIn(18f, 34f))
                 resizeNightContainer()
-                morningMessage.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.17f).coerceAtMost(w * 0.105f))
-                wakeHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.06f).coerceIn(activity.dp(20).toFloat(), activity.dp(32).toFloat()))
+                morningMessage.setTextSize(TypedValue.COMPLEX_UNIT_SP, (h / activity.resources.displayMetrics.density * 0.17f).coerceAtMost(w / activity.resources.displayMetrics.density * 0.105f))
+                wakeHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, (h / activity.resources.displayMetrics.density * 0.06f).coerceIn(20f, 32f))
+                nightHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, (h / activity.resources.displayMetrics.density * 0.04f).coerceIn(14f, 20f))
             }
         }
     }.apply {
@@ -209,6 +216,7 @@ internal class MemberNightDisplay(
                 cover.setBackgroundColor(WAKE_BACKGROUND)
                 if (changed && sunriseStartedAt != current.startedAt) {
                     sunriseStartedAt = current.startedAt
+                    settings.sunriseShownAt = current.startedAt
                     sunrise.startRise()
                 } else if (changed) {
                     sunrise.showRisen()
@@ -244,6 +252,7 @@ internal class MemberNightDisplay(
         nextWake.text = activity.getString(R.string.member_next_wake, format.format(Date.from(wake)))
         resizeNightContainer()
         nextWake.setTextColor(NIGHT_CLOCK)
+        nightHint.shown(nightLight)
     }
 
     private fun askToEndNight() {
@@ -307,10 +316,11 @@ internal class MemberNightDisplay(
     private fun resizeNightContainer() {
         val clockHeight = clock.layoutParams?.height?.takeIf { it > 0 } ?: (clock.textSize * 1.35f).toInt()
         val wakeHeight = (nextWake.textSize * 1.45f).toInt()
+        val hintHeight = if (nightLight) (nightHint.textSize * 1.45f).toInt() else 0
         val availableHeight = (cover.height - activity.dp(92)).coerceAtLeast(activity.dp(120))
         night.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            maxOf(availableHeight, clockHeight + wakeHeight + activity.dp(12)),
+            maxOf(availableHeight, clockHeight + wakeHeight + hintHeight + activity.dp(12)),
             Gravity.CENTER,
         ).apply {
             bottomMargin = activity.dp(92)
@@ -338,6 +348,7 @@ internal class MemberNightDisplay(
             color = 0x6653A87B
             strokeWidth = context.dp(2).toFloat()
         }
+        private val rayPath = Path()
         private var rise = 1f
         private var animator: ValueAnimator? = null
         internal val isRising get() = animator?.isRunning == true
@@ -345,28 +356,40 @@ internal class MemberNightDisplay(
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val diameter = minOf(width * 0.23f, height * 0.60f)
+            val diameter = minOf(width * 0.23f, height * 0.47f)
             if (diameter <= 0f) return
             val centerX = width / 2f
-            val horizonY = height * 0.86f
+            val horizonY = height * 0.84f
             val radius = diameter / 2f
-            val centerY = horizonY + radius * (0.75f - 1.9f * rise)
-            canvas.save()
-            canvas.rotate(-90f, centerX, centerY)
-            val rayWidth = radius * 0.30f
-            val rayTop = centerY - radius * 1.48f
-            val rayBottom = centerY - radius * 0.78f
-            for (ray in 0 until RAY_COUNT) {
-                canvas.save()
-                canvas.rotate(ray * (360f / RAY_COUNT), centerX, centerY)
-                val rayRect = android.graphics.RectF(centerX - rayWidth / 2f, rayTop, centerX + rayWidth / 2f, rayBottom)
-                canvas.drawRoundRect(rayRect, rayWidth / 2f, rayWidth / 2f, rayPaint)
-                canvas.drawRoundRect(rayRect, rayWidth / 2f, rayWidth / 2f, rayOutlinePaint)
-                canvas.restore()
+            val centerY = horizonY + radius * (1.62f - 3.32f * rise)
+            fun point(angle: Float, distance: Float): Pair<Float, Float> {
+                val radians = Math.toRadians((angle - 90f).toDouble())
+                return (centerX + kotlin.math.cos(radians).toFloat() * radius * distance) to
+                    (centerY + kotlin.math.sin(radians).toFloat() * radius * distance)
             }
-            canvas.restore()
+            rayPath.reset()
+            val step = 360f / RAY_COUNT
+            for (ray in 0 until RAY_COUNT) {
+                val angle = ray * step
+                val leftControl = point(angle - step * 0.28f, 1.47f)
+                val tip = point(angle, 1.55f)
+                val rightControl = point(angle + step * 0.28f, 1.47f)
+                val valley = point(angle + step * 0.5f, 1.20f)
+                if (ray == 0) {
+                    val start = point(angle - step * 0.5f, 1.20f)
+                    rayPath.moveTo(start.first, start.second)
+                }
+                rayPath.quadTo(leftControl.first, leftControl.second, tip.first, tip.second)
+                rayPath.quadTo(rightControl.first, rightControl.second, valley.first, valley.second)
+            }
+            rayPath.close()
+            canvas.save()
+            canvas.clipRect(0f, 0f, width.toFloat(), horizonY)
+            canvas.drawPath(rayPath, rayPaint)
+            canvas.drawPath(rayPath, rayOutlinePaint)
             canvas.drawCircle(centerX, centerY, radius * 1.08f, sunPaint)
             canvas.drawCircle(centerX, centerY, radius * 1.08f, sunOutlinePaint)
+            canvas.restore()
             canvas.drawLine(width * 0.18f, horizonY, width * 0.82f, horizonY, horizonPaint)
         }
 

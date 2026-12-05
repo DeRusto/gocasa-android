@@ -94,6 +94,15 @@ internal class WallSettings(private val context: Context) {
         preferences.edit().putLong("dismissedWakeAt", startedAt.toEpochMilli()).apply()
     }
 
+    /** The Wake whose one-shot sun animation has already started, including across process restarts. */
+    var sunriseShownAt: Instant?
+        get() = timestamp("sunriseShownAt")
+        set(value) {
+            preferences.edit().apply {
+                if (value == null) remove("sunriseShownAt") else putLong("sunriseShownAt", value.toEpochMilli())
+            }.commit()
+        }
+
     fun wakeAlarmApplies(at: Instant, now: Instant): Boolean {
         if (displayMode != DisplayMode.MEMBER) return false
         val state = resolveMemberNight(now)
