@@ -84,7 +84,7 @@ class SetupDeviceTest {
         click(setup, "Next")
 
         expectTitle(setup, "Turn the screen really off")
-        assertTrue(shown(setup, "If you skip it: the black screen is drawn over the Wall and the backlight stays on."))
+        assertTrue(shown(setup, "If you skip it: the black screen is drawn over the Wall display and the backlight stays on."))
         device.screenshot("setup-4-device-admin")
         click(setup, "Skip")
 
