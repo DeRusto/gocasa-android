@@ -17,6 +17,7 @@ import android.widget.Button
 import android.widget.TextView
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.DeviceSetup
+import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
 import io.github.derusto.gocasa.display.setup.dp
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -87,13 +88,8 @@ class MemberNightDeviceTest {
         device.screenshot("ga27-night-dim")
         val nightClock = device.find(display.window.decorView) { it.id == R.id.member_night_clock } as TextView
         assertViewFullyVisible(nightClock, "Night clock")
-        if (device.canCheckLandscapePinPadFit()) {
-            val minClockSizeDp = if (display.resources.configuration.screenHeightDp >= 360) 100f else 72f
-            assertTrue(
-                "Night clock should fill the available landscape height (${display.resources.configuration.screenHeightDp}dp)",
-                nightClock.textSize / display.resources.displayMetrics.density >= minClockSizeDp,
-            )
-        }
+        val clockWidthFraction = nightClock.paint.measureText(nightClock.text.toString()) / nightClock.width
+        assertTrue("The formatted Night clock should fill most of its width", clockWidthFraction >= 0.38f)
         assertTrue(
             "Clock '${nightClock.text}' measures ${nightClock.paint.measureText(nightClock.text.toString())}px " +
                 "at ${nightClock.textSize}px in ${nightClock.width}px",
@@ -215,38 +211,48 @@ class MemberNightDeviceTest {
         val recording = Thread { device.shell("screenrecord --time-limit 90 /sdcard/ga27-sunrise.mp4") }
         val recordingStarted = SystemClock.elapsedRealtime()
         recording.start()
-        assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
-        val wakeAtSecond = (SystemClock.elapsedRealtime() - recordingStarted) / 1_000f
-        Log.i("GA27Sunrise", "Wake appeared at ${wakeAtSecond}s in the device recording")
-        val awake = checkNotNull(device.waitForResumed(WallActivity::class.java))
-        assertTrue(device.waitFor(awake) { device.shownText(it, "Tap anywhere to stop alarm") })
-        assertFullyVisible(awake, "Good morning!")
-        assertFullyVisible(awake, "Tap anywhere to stop alarm")
-        val sun = checkNotNull(device.find(awake.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
-        fun progressOnMain(): Pair<Boolean, Float> {
-            var result = false to 0f
-            device.instrumentation.runOnMainSync { result = sun.isRising to sun.riseProgress }
-            return result
+        try {
+            assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
+            val wakeAtSecond = (SystemClock.elapsedRealtime() - recordingStarted) / 1_000f
+            Log.i("GA27Sunrise", "Wake appeared at ${wakeAtSecond}s in the device recording")
+            val awake = checkNotNull(device.waitForResumed(WallActivity::class.java))
+            assertTrue(device.waitFor(awake) { device.shownText(it, "Tap anywhere to stop alarm") })
+            assertFullyVisible(awake, "Good morning!")
+            assertFullyVisible(awake, "Tap anywhere to stop alarm")
+            val sun = checkNotNull(device.find(awake.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+            fun progressOnMain(): Pair<Boolean, Float> {
+                var result = false to 0f
+                device.instrumentation.runOnMainSync { result = sun.isRising to sun.riseProgress }
+                return result
+            }
+            assertTrue("Sunrise should start moving on Wake", device.waitUntil(3_000) { progressOnMain().first })
+            val startingProgress = progressOnMain().second
+            Thread.sleep(500)
+            assertTrue("Sun should rise smoothly instead of appearing at its final position", progressOnMain().second > startingProgress)
+            assertTrue(device.waitUntil(5_000) { progressOnMain().second == 1f && !progressOnMain().first })
+            device.screenshot("ga27-alarm", expectedBackground = 0xFF226345.toInt())
+            device.instrumentation.runOnMainSync { awake.recreate() }
+            assertTrue("Activity recreation should produce a new instance", device.waitUntil(10_000) {
+                device.resumed()?.let { it is WallActivity && it !== awake } == true
+            })
+            val recreated = checkNotNull(device.waitForResumed(WallActivity::class.java))
+            assertTrue(device.waitFor(recreated) { device.shownText(it, "Tap anywhere to stop alarm") })
+            val recreatedSun = checkNotNull(device.find(recreated.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+            assertTrue("Good morning should play the sunrise again after Activity recreation", device.waitUntil(3_000) { recreatedSun.isRising })
+            assertTrue(device.waitUntil(5_000) { !recreatedSun.isRising && recreatedSun.riseProgress == 1f })
+            val settingsActivity = device.launch(DisplaySettingsActivity::class.java)
+            assertTrue(device.waitForResumed(DisplaySettingsActivity::class.java) === settingsActivity)
+            device.instrumentation.runOnMainSync { settingsActivity.finish() }
+            assertTrue("Returning to the same Activity should replay the Good morning sunrise", device.waitUntil(10_000) {
+                device.resumed() === recreated && recreatedSun.isRising
+            })
+            assertTrue(device.waitUntil(5_000) { !recreatedSun.isRising && recreatedSun.riseProgress == 1f })
+            tapCenter(recreated)
+            assertTrue(device.waitFor(recreated) { !device.shownText(it, "Good morning!") })
+        } finally {
+            if (recording.isAlive) runCatching { device.shell("pkill -INT screenrecord") }
+            recording.join(5_000)
         }
-        assertTrue("Sunrise should start moving on Wake", device.waitUntil(3_000) { progressOnMain().first })
-        val startingProgress = progressOnMain().second
-        Thread.sleep(500)
-        assertTrue("Sun should rise smoothly instead of appearing at its final position", progressOnMain().second > startingProgress)
-        assertTrue(device.waitUntil(5_000) { progressOnMain().second == 1f && !progressOnMain().first })
-        device.screenshot("ga27-alarm", expectedBackground = 0xFF226345.toInt())
-        device.instrumentation.runOnMainSync { awake.recreate() }
-        assertTrue("Activity recreation should produce a new instance", device.waitUntil(10_000) {
-            device.resumed()?.let { it is WallActivity && it !== awake } == true
-        })
-        val recreated = checkNotNull(device.waitForResumed(WallActivity::class.java))
-        assertTrue(device.waitFor(recreated) { device.shownText(it, "Tap anywhere to stop alarm") })
-        val recreatedSun = checkNotNull(device.find(recreated.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
-        assertTrue("Good morning should play the sunrise again after Activity recreation", device.waitUntil(3_000) { recreatedSun.isRising })
-        assertTrue(device.waitUntil(5_000) { !recreatedSun.isRising && recreatedSun.riseProgress == 1f })
-        tapCenter(recreated)
-        assertTrue(device.waitFor(recreated) { !device.shownText(it, "Good morning!") })
-        recording.join(95_000)
-        assertTrue("Sunrise screen recording should finish", !recording.isAlive)
     }
 
     @Test

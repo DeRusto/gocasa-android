@@ -43,6 +43,7 @@ internal class MemberNightDisplay(
     private val idleDim = MemberIdleDim(activity.window)
     private var active = false
     private var state: MemberNightState? = null
+    private var wakeVisible = false
     private var nightLight = true
     private var brightUntil = 0L
     private var offline = false
@@ -125,6 +126,7 @@ internal class MemberNightDisplay(
         MemberAlarms.refreshVisible = null
         main.removeCallbacks(refresh)
         sunrise.stopAndReset()
+        wakeVisible = false
         idleDim.pause()
         activity.volumeControlStream = AudioManager.USE_DEFAULT_STREAM_TYPE
         pinDialog?.dismiss()
@@ -208,10 +210,14 @@ internal class MemberNightDisplay(
                 wakeHint.setText(if (ringing) R.string.member_alarm_stop else R.string.member_wake_continue)
                 morning.shown(true)
                 cover.setBackgroundColor(WAKE_BACKGROUND)
-                if (changed) sunrise.startRise()
+                if (changed || !wakeVisible) sunrise.startRise()
+                wakeVisible = true
             }
         }
-        if (current.screen != MemberScreen.WAKE) sunrise.stopAndReset()
+        if (current.screen != MemberScreen.WAKE) {
+            sunrise.stopAndReset()
+            wakeVisible = false
+        }
         if (realOff && settings.lockedNightAt != current.startedAt &&
             activity.getSystemService(PowerManager::class.java).isInteractive && DeviceSetup.lockScreen(activity)
         ) {
