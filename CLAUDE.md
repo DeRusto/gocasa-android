@@ -19,3 +19,5 @@ For Echo Show device tests: `export ANDROID_HOME=~/Library/Android/sdk`; run `am
 In a fresh worktree, Gradle needs `android/local.properties` with `sdk.dir=$HOME/Library/Android/sdk` (the file is gitignored).
 
 Device tests clear the Wall preferences: on a configured Echo Show, back them up first and restore them after `am force-stop`.
+
+Echo Show 5 touch: the digitizer reaches well into the bezel, so the corner of the lit screen is inset from the touch area's corner. Edge and corner hit zones must extend onto the lit screen far enough for a press on its visible corner.
