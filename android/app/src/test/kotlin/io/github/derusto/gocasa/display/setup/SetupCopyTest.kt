@@ -22,7 +22,10 @@ class SetupCopyTest {
 
     @Test
     fun theWordsThatNameTheDisplayTakeItAsAPlaceholder() {
-        listOf("setup_welcome_body", "setup_home_body", "setup_lock_body", "setup_lock_done", "settings_close")
+        listOf(
+            "setup_welcome_body", "setup_home_body", "setup_home_loss", "setup_admin_loss", "setup_camera_body",
+            "setup_lock_body", "setup_lock_loss", "setup_lock_done", "picker_too_old", "settings_close",
+        )
             .forEach { assertTrue("$it needs %1\$s", strings.getValue(it).contains("%1\$s")) }
     }
 }
