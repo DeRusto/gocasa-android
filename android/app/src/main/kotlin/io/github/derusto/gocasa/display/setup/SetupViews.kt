@@ -46,6 +46,13 @@ internal val DisplayMode.settingsHoldHint: Int
         DisplayMode.MEMBER -> R.string.settings_hold_member
     }
 
+/** What the person calls this device's display, for words shared by both modes. */
+internal val DisplayMode.displayName: Int
+    get() = when (this) {
+        DisplayMode.WALL -> R.string.display_mode_wall
+        DisplayMode.MEMBER -> R.string.display_mode_member
+    }
+
 internal fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
 internal fun LinearLayout.text(
@@ -67,10 +74,11 @@ internal fun fillWidth() = LinearLayout.LayoutParams(0, LinearLayout.LayoutParam
 /** The smallest comfortable touch target. */
 internal const val TOUCH_TARGET_DP = 48
 
-/** A [Button] in the layout; [roomy] makes it a full 48 dp touch target. */
-internal fun LinearLayout.button(label: Int, roomy: Boolean = false, onClick: () -> Unit) = Button(context).apply {
+/** A [Button] in the layout; [roomy] makes it a full 48 dp touch target, at least [minWidth] dp wide. */
+internal fun LinearLayout.button(label: Int, roomy: Boolean = false, minWidth: Int = 0, onClick: () -> Unit) = Button(context).apply {
     text = context.getString(label)
     if (roomy) minHeight = context.dp(TOUCH_TARGET_DP)
+    if (minWidth > 0) setMinWidth(context.dp(minWidth))
     setOnClickListener { onClick() }
 }.also {
     addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))

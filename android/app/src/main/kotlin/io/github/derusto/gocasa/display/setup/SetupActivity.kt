@@ -8,7 +8,9 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
+import android.view.Gravity
 import android.widget.ScrollView
+import android.widget.Space
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -26,6 +28,8 @@ class SetupActivity : Activity() {
     private lateinit var screen: SetupScreen
     private var singleStep = false
 
+    private lateinit var main: LinearLayout
+    private lateinit var nav: LinearLayout
     private lateinit var title: TextView
     private lateinit var body: TextView
     private lateinit var loss: TextView
@@ -39,7 +43,10 @@ class SetupActivity : Activity() {
         settings = WallSettings(this)
         readIntent(intent)
         savedInstanceState?.getString(EXTRA_SCREEN)?.let { screen = SetupScreen.valueOf(it) }
-        setContentView(ScrollView(this).apply { addView(content()) })
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(content())
+        })
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
@@ -63,20 +70,31 @@ class SetupActivity : Activity() {
         outState.putString(EXTRA_SCREEN, screen.name)
     }
 
+    /** The step's words on top, the navigation along the bottom edge, so landscape width is used. */
     private fun content() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        val pad = dp(32)
-        setPadding(pad, pad, pad, pad)
-        title = text(size = 28f, top = 0)
-        body = text(top = 16)
-        loss = text(color = WARNING_COLOR, top = 16)
-        status = text(color = OK_COLOR, top = 16)
-        action = button(R.string.setup_start) { act() }
-        addView(LinearLayout(context).apply {
-            setPadding(0, dp(24), 0, 0)
-            back = button(R.string.setup_back) { goBack() }
-            next = button(R.string.setup_next) { goNext() }
-        })
+        setPadding(dp(32), dp(24), dp(32), dp(16))
+        main = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        title = main.text(size = 28f, top = 0)
+        body = main.text(top = 12).readable()
+        loss = main.text(color = WARNING_COLOR, top = 12).readable()
+        status = main.text(color = OK_COLOR, top = 12).readable()
+        action = main.button(R.string.setup_start, roomy = true, minWidth = ACTION_MIN_WIDTH_DP) { act() }
+        (action.layoutParams as LinearLayout.LayoutParams).topMargin = dp(20)
+        addView(main, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        nav = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            back = button(R.string.setup_back, roomy = true, minWidth = NAV_MIN_WIDTH_DP) { goBack() }
+            addView(Space(context), LinearLayout.LayoutParams(0, 0, 1f))
+            next = button(R.string.setup_next, roomy = true, minWidth = NAV_MIN_WIDTH_DP) { goNext() }
+        }
+        addView(nav, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    }
+
+    /** A text view's maximum width only applies when it wraps its content, not when it fills the width. */
+    private fun TextView.readable() = apply {
+        maxWidth = dp(READING_WIDTH_DP)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
     }
 
     override fun onResume() {
@@ -103,21 +121,24 @@ class SetupActivity : Activity() {
         val setupStatus = DeviceSetup.status(this)
         val step = screen.step
         val done = step != null && setupStatus.isDone(step)
+        val display = getString(settings.displayMode.displayName)
+        // Welcome and Done have little to say: centre them rather than leave the screen's lower half empty.
+        main.gravity = if (step == null) Gravity.CENTER_VERTICAL else Gravity.TOP
         when (screen) {
-            SetupScreen.WELCOME -> show(R.string.setup_welcome_title, R.string.setup_welcome_body)
+            SetupScreen.WELCOME -> show(R.string.setup_welcome_title, R.string.setup_welcome_body, display)
             SetupScreen.DONE -> {
                 title.setText(R.string.setup_done_title)
                 body.text = getString(R.string.setup_done_body, getString(settings.displayMode.settingsHoldHint))
             }
-            else -> show(step!!.copy.title, step.copy.body)
+            else -> show(step!!.copy.title, step.copy.body, display)
         }
         // A screen lock that is already None needs no warning or settings button.
         val nothingToAsk = done && step == SetupStep.LOCK_SCREEN
         body.shown(!nothingToAsk)
         loss.shown(step != null && !done)
-        step?.let { loss.setText(it.copy.loss) }
+        step?.let { loss.text = getString(it.copy.loss, display) }
         status.shown(done)
-        if (done) status.text = doneText(step!!)
+        if (done) status.text = doneText(step!!, display)
 
         action.shown(step == null || !nothingToAsk && (!done || step == SetupStep.SERVER))
         action.setText(
@@ -133,23 +154,22 @@ class SetupActivity : Activity() {
         )
         back.shown(!singleStep && screen != SetupScreen.WELCOME && screen != SetupScreen.DONE)
         next.shown(step != null)
+        nav.shown(step != null)
         next.isEnabled = setupStatus.canLeave(screen)
-        next.setText(
-            when {
-                singleStep -> R.string.settings_close
-                done || step?.required == true -> R.string.setup_next
-                else -> R.string.setup_skip
-            },
-        )
+        next.text = when {
+            singleStep -> getString(R.string.settings_close, display)
+            done || step?.required == true -> getString(R.string.setup_next)
+            else -> getString(R.string.setup_skip)
+        }
     }
 
-    private fun show(titleText: Int, bodyText: Int) {
+    private fun show(titleText: Int, bodyText: Int, display: String) {
         title.setText(titleText)
-        body.setText(bodyText)
+        body.text = getString(bodyText, display)
     }
 
-    private fun doneText(step: SetupStep): String {
-        if (step != SetupStep.SERVER) return getString(step.copy.done)
+    private fun doneText(step: SetupStep, display: String): String {
+        if (step != SetupStep.SERVER) return getString(step.copy.done, display)
         val server = settings.savedServer!!
         return getString(R.string.setup_server_done, server.name ?: server.url)
     }
@@ -190,6 +210,11 @@ class SetupActivity : Activity() {
     companion object {
         private const val EXTRA_SCREEN = "screen"
         private const val EXTRA_SINGLE_STEP = "singleStep"
+
+        /** A line of words stays readable at about 55 characters, however wide the screen. */
+        private const val READING_WIDTH_DP = 440
+        private const val ACTION_MIN_WIDTH_DP = 200
+        private const val NAV_MIN_WIDTH_DP = 120
 
         /** Opens setup at [screen]: the whole flow from Welcome, or only that one step. */
         fun open(context: Context, screen: SetupScreen) {
