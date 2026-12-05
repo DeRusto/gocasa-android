@@ -12,6 +12,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.R
 import io.github.derusto.gocasa.display.WallActivity
 import io.github.derusto.gocasa.display.WallSettings
@@ -104,7 +105,10 @@ class SetupActivity : Activity() {
         val done = step != null && setupStatus.isDone(step)
         when (screen) {
             SetupScreen.WELCOME -> show(R.string.setup_welcome_title, R.string.setup_welcome_body)
-            SetupScreen.DONE -> show(R.string.setup_done_title, R.string.setup_done_body)
+            SetupScreen.DONE -> {
+                title.setText(R.string.setup_done_title)
+                body.text = getString(R.string.setup_done_body, getString(settings.displayMode.settingsHoldHint))
+            }
             else -> show(step!!.copy.title, step.copy.body)
         }
         // A screen lock that is already None needs no warning or settings button.
@@ -119,7 +123,10 @@ class SetupActivity : Activity() {
         action.setText(
             when (screen) {
                 SetupScreen.WELCOME -> R.string.setup_start
-                SetupScreen.DONE -> R.string.setup_open_wall
+                SetupScreen.DONE -> when (settings.displayMode) {
+                    DisplayMode.WALL -> R.string.setup_open_wall
+                    DisplayMode.MEMBER -> R.string.setup_open_member
+                }
                 SetupScreen.SERVER -> if (done) R.string.settings_change_server else R.string.setup_server_action
                 else -> step!!.copy.action
             },

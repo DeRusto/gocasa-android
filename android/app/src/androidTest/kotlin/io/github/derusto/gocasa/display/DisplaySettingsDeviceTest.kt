@@ -20,6 +20,7 @@ import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
 import io.github.derusto.gocasa.display.setup.dp
 import java.time.LocalTime
+import java.util.concurrent.CountDownLatch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -190,7 +191,15 @@ class DisplaySettingsDeviceTest {
         assertTrue(device.waitFor(wallSettings) { device.shownText(it, "Display mode") })
         assertFalse(device.waitFor(wallSettings, 0) { device.shownText(it, "Bedtime and Wake time") })
         device.screenshot("display-mode-wall")
+        val wallHint = "To open Display settings, hold any corner for 5 seconds."
+        val memberHint = "To open Display settings, hold the top-left corner for 3 seconds."
         device.clickButton(wallSettings, "Member display")
+        assertTrue(
+            "Before switching, Member mode explains how to get back into Display settings",
+            device.waitFor(wallSettings, 0) { device.shownText(it, memberHint) },
+        )
+        assertFalse(device.waitFor(wallSettings, 0) { device.shownText(it, wallHint) })
+        device.screenshot("ga21-member-hold-hint")
         device.clickButton(wallSettings, "Apply mode")
         server.pageScript = """gocasaDisplay.send({type: "state", screen: "night-black", cameraWake: true});"""
         chooseMember(wallSettings, "Mia")
@@ -207,25 +216,41 @@ class DisplaySettingsDeviceTest {
         assertEquals(DisplayMode.MEMBER, WallSettings(context).displayMode)
         device.screenshot("member-display")
 
-        device.finishAll()
-        val relaunched = device.launch(WallActivity::class.java)
-        assertMemberPage(relaunched, 3)
         val memberSettings = openWithCornerHold(member = true)
         assertLocked(memberSettings)
+        device.screenshot("ga21-member-hold-pin")
         device.enterAdminPin(memberSettings)
         assertTrue(device.waitFor(memberSettings) { device.shownText(it, "Display mode") })
         device.screenshot("display-mode-member")
         device.clickButton(memberSettings, "Wall display")
+        assertTrue(
+            "Before switching back, Wall mode explains its own hold",
+            device.waitFor(memberSettings, 0) { device.shownText(it, wallHint) },
+        )
         server.pageScript = """gocasaDisplay.send({type: "state", screen: "awake", cameraWake: true});"""
         device.clickButton(memberSettings, "Apply mode")
 
-        assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallActivity && it !== relaunched } == true })
+        assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallActivity && it !== memberDisplay } == true })
         assertTrue(device.waitFor(device.resumed()!!) { device.find(it) { view -> view is WebView } != null })
         assertEquals(DisplayMode.WALL, WallSettings(context).displayMode)
         assertEquals(configuredServer, settings.savedServer)
         assertEquals(31.0, settings.wakeSensitivity, 0.0)
         assertFalse(settings.realOff)
         assertEquals(2, server.pinChecks)
+    }
+
+    @Test
+    fun memberCornerHoldOpensSettingsWhileThePageIsLoading() {
+        settings.showMember(3)
+        val pending = CountDownLatch(1)
+        server.memberPageResponseGate = pending
+        try {
+            val member = launchDisplay()
+            assertTrue(device.waitFor(member) { device.shownText(it, "Loading Member page…") })
+            assertLocked(openWithCornerHold(member = true))
+        } finally {
+            pending.countDown()
+        }
     }
 
     @Test
@@ -241,6 +266,11 @@ class DisplaySettingsDeviceTest {
         assertTrue(device.waitFor(member) { device.shownText(it, "Can't reach GoCasa, retrying") })
         assertMemberPage(member, 3)
         device.screenshot("member-server-recovery")
+        val pin = openWithCornerHold(member = true)
+        assertLocked(pin)
+        assertTrue(device.waitFor(pin) { device.shownText(it, "Couldn’t check with GoCasa. Try again when it’s reachable.") })
+        device.clickButton(pin, "Back to display")
+        assertTrue(device.waitUntil(5_000) { pin.isDestroyed && device.resumed() === member })
         server.down = false
         assertTrue(device.waitFor(member) { !device.shownText(it, "Pick again") })
         assertMemberPage(member, 3)
@@ -282,6 +312,10 @@ class DisplaySettingsDeviceTest {
             device.shownText(it, "This Member page isn't available. Ask an Admin to choose another Member.")
         })
         device.screenshot("member-unavailable")
+        val pin = openWithCornerHold(member = true)
+        assertLocked(pin)
+        device.clickButton(pin, "Back to display")
+        assertTrue(device.waitUntil(5_000) { pin.isDestroyed && device.resumed() === member })
         device.clickButton(member, "Choose another Member")
         val screen = device.waitForResumed(DisplaySettingsActivity::class.java)!!
         assertLocked(screen)
