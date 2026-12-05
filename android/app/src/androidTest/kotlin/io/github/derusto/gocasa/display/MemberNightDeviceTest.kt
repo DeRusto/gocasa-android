@@ -41,10 +41,12 @@ class MemberNightDeviceTest {
     private val power = context.getSystemService(PowerManager::class.java)
     private lateinit var server: FakeGoCasa
     private var animatorScale: String? = null
+    private var fontScale: String? = null
 
     @Before
     fun setUp() {
         animatorScale = device.shell("settings get global animator_duration_scale").trim().takeIf { it.isNotEmpty() && it != "null" }
+        fontScale = device.shell("settings get system font_scale").trim().takeIf { it.isNotEmpty() && it != "null" }
         context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
         server = FakeGoCasa(context, "Member display fixture")
         server.pageScript = """
@@ -69,6 +71,11 @@ class MemberNightDeviceTest {
             device.shell("settings delete global animator_duration_scale")
         } else {
             device.shell("settings put global animator_duration_scale $animatorScale")
+        }
+        if (fontScale == null) {
+            device.shell("settings delete system font_scale")
+        } else {
+            device.shell("settings put system font_scale $fontScale")
         }
         device.shell("input keyevent KEYCODE_WAKEUP")
         settings.displayMode = DisplayMode.WALL
@@ -203,15 +210,26 @@ class MemberNightDeviceTest {
     @Test
     fun sunrisePlaysOnWakeWithAlarmAndTapAnywhereStillDismissesIt() {
         device.shell("settings put global animator_duration_scale 1")
+        device.shell("settings put system font_scale 2")
         val wake = nextMinuteSoon()
         val night = MemberSchedule(bedtime = wake.minusHours(10), wakeTime = wake, alarm = true)
         scheduleBoth(night)
         val display = launchWithMemberPage()
         assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
-        val recording = Thread { device.shell("screenrecord --time-limit 90 /sdcard/ga27-sunrise.mp4") }
-        val recordingStarted = SystemClock.elapsedRealtime()
-        recording.start()
+        val recordingFile = "/sdcard/ga27-sunrise-${SystemClock.elapsedRealtime()}.mp4"
+        val recording = Thread { device.shell("screenrecord --time-limit 90 $recordingFile") }
+        var recordingPid: Int? = null
+        fun findRecordingPid() = device.shell("ps -A -o PID,ARGS")
+            .lineSequence().firstOrNull { recordingFile in it }
+            ?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.toIntOrNull()
         try {
+            recording.start()
+            Log.i("GA27Sunrise", "Recording sunrise to $recordingFile")
+            assertTrue("The sunrise screen recording should start", device.waitUntil(5_000) {
+                recordingPid = findRecordingPid()
+                recordingPid != null
+            })
+            val recordingStarted = SystemClock.elapsedRealtime()
             assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
             val wakeAtSecond = (SystemClock.elapsedRealtime() - recordingStarted) / 1_000f
             Log.i("GA27Sunrise", "Wake appeared at ${wakeAtSecond}s in the device recording")
@@ -219,7 +237,11 @@ class MemberNightDeviceTest {
             assertTrue(device.waitFor(awake) { device.shownText(it, "Tap anywhere to stop alarm") })
             assertFullyVisible(awake, "Good morning!")
             assertFullyVisible(awake, "Tap anywhere to stop alarm")
+            assertEquals(1, (device.find(awake.window.decorView) { it is TextView && it.text.toString() == "Good morning!" } as TextView).lineCount)
+            assertEquals(1, (device.find(awake.window.decorView) { it is TextView && it.text.toString() == "Tap anywhere to stop alarm" } as TextView).lineCount)
             val sun = checkNotNull(device.find(awake.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+            assertTrue("The sun should retain space at 2x system font scale", sun.height > 0)
+            device.screenshot("ga27-wake-large-system-font", expectedBackground = 0xFF226345.toInt())
             fun progressOnMain(): Pair<Boolean, Float> {
                 var result = false to 0f
                 device.instrumentation.runOnMainSync { result = sun.isRising to sun.riseProgress }
@@ -249,9 +271,20 @@ class MemberNightDeviceTest {
             assertTrue(device.waitUntil(5_000) { !recreatedSun.isRising && recreatedSun.riseProgress == 1f })
             tapCenter(recreated)
             assertTrue(device.waitFor(recreated) { !device.shownText(it, "Good morning!") })
+            recording.join(95_000)
+            assertFalse("The sunrise screen recording should finish", recording.isAlive)
         } finally {
-            if (recording.isAlive) runCatching { device.shell("pkill -INT screenrecord") }
+            val pid = recordingPid ?: findRecordingPid()
+            pid?.let { targetPid ->
+                fun isRecordingRunning() = device.shell("ps -A -o PID,ARGS")
+                    .lineSequence().any { row -> row.trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull() == targetPid }
+                if (isRecordingRunning()) device.shell("kill -INT $targetPid")
+                assertTrue("The sunrise recording should stop during cleanup", device.waitUntil(5_000) {
+                    !isRecordingRunning()
+                })
+            }
             recording.join(5_000)
+            assertFalse("The screen recording command should finish during cleanup", recording.isAlive)
         }
     }
 

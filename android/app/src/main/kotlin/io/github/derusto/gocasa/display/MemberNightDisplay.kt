@@ -87,10 +87,10 @@ internal class MemberNightDisplay(
             if (w <= 0 || h <= 0) return
             post {
                 if (w != width || h != height) return@post
-                nextWake.setTextSize(TypedValue.COMPLEX_UNIT_SP, (h / activity.resources.displayMetrics.density * 0.075f).coerceIn(18f, 34f))
-                morningMessage.setTextSize(TypedValue.COMPLEX_UNIT_SP, (h / activity.resources.displayMetrics.density * 0.17f).coerceAtMost(w / activity.resources.displayMetrics.density * 0.105f))
-                wakeHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, (h / activity.resources.displayMetrics.density * 0.06f).coerceIn(20f, 32f))
-                nightHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, (h / activity.resources.displayMetrics.density * 0.04f).coerceIn(14f, 20f))
+                nextWake.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.075f).coerceIn(18f, 34f))
+                morningMessage.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.17f).coerceAtMost(w * 0.105f))
+                wakeHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.06f).coerceIn(20f, 32f))
+                nightHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.04f).coerceIn(14f, 20f))
                 resizeNightContainer()
             }
         }
