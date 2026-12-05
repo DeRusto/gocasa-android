@@ -77,10 +77,7 @@ class WallActivity : Activity() {
 
     private fun showMember(savedInstanceState: Bundle?) {
         CameraWakeService.stop(this)
-        val sunriseStartedAt = savedInstanceState?.getLong(KEY_SUNRISE_STARTED_AT, -1L)
-            ?.takeIf { it >= 0L }
-            ?.let(java.time.Instant::ofEpochMilli)
-        memberNight = MemberNightDisplay(this, settings, ::pickServer, sunriseStartedAt)
+        memberNight = MemberNightDisplay(this, settings, ::pickServer)
         member = MemberDisplay(
             this, settings, ::openSettings, ::pickServer, memberNight::outageChanged, memberNight::startBedtime,
         ) { corner.isHolding }
@@ -88,9 +85,6 @@ class WallActivity : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        if (mode == DisplayMode.MEMBER && ::memberNight.isInitialized) {
-            memberNight.sunriseStartedAt?.let { outState.putLong(KEY_SUNRISE_STARTED_AT, it.toEpochMilli()) }
-        }
         super.onSaveInstanceState(outState)
     }
 
@@ -331,6 +325,5 @@ class WallActivity : Activity() {
         const val ACTION_CAMERA_WAKE = "io.github.derusto.gocasa.display.CAMERA_WAKE"
         private const val REQUEST_CAMERA = 1
         private const val CORNER_DP = 64
-        private const val KEY_SUNRISE_STARTED_AT = "member.sunrise.startedAt"
     }
 }

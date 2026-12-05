@@ -15,7 +15,6 @@ import android.view.inspector.WindowInspector
 import android.webkit.WebView
 import android.widget.Button
 import android.widget.TextView
-import androidx.test.platform.app.InstrumentationRegistry
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.DeviceSetup
 import io.github.derusto.gocasa.display.setup.dp
@@ -31,9 +30,7 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
-import java.util.ArrayDeque
 import java.util.TimeZone
-import java.util.concurrent.Executor
 
 class MemberNightDeviceTest {
     private val device = DeviceTestSupport()
@@ -43,7 +40,6 @@ class MemberNightDeviceTest {
     private val power = context.getSystemService(PowerManager::class.java)
     private lateinit var server: FakeGoCasa
     private var animatorScale: String? = null
-    private var leaveWakeForProcessRestartCheck = false
 
     @Before
     fun setUp() {
@@ -68,17 +64,12 @@ class MemberNightDeviceTest {
 
     @After
     fun cleanUp() {
-        SunriseMarkerWrites.restoreDefault()
         if (animatorScale == null) {
             device.shell("settings delete global animator_duration_scale")
         } else {
             device.shell("settings put global animator_duration_scale $animatorScale")
         }
         device.shell("input keyevent KEYCODE_WAKEUP")
-        if (leaveWakeForProcessRestartCheck) {
-            server.close()
-            return
-        }
         settings.displayMode = DisplayMode.WALL
         device.finishAll()
         server.close()
@@ -215,7 +206,7 @@ class MemberNightDeviceTest {
     }
 
     @Test
-    fun sunrisePlaysOnceWithAlarmAndTapAnywhereStillDismissesIt() {
+    fun sunrisePlaysOnWakeWithAlarmAndTapAnywhereStillDismissesIt() {
         device.shell("settings put global animator_duration_scale 1")
         val wake = nextMinuteSoon()
         val night = MemberSchedule(bedtime = wake.minusHours(10), wakeTime = wake, alarm = true)
@@ -232,11 +223,6 @@ class MemberNightDeviceTest {
         assertTrue(device.waitFor(awake) { device.shownText(it, "Tap anywhere to stop alarm") })
         assertFullyVisible(awake, "Good morning!")
         assertFullyVisible(awake, "Tap anywhere to stop alarm")
-        val wakeAt = settings.resolveMemberNight(Instant.now()).startedAt
-        assertTrue("The one-shot marker should be durable before sunrise motion starts", device.waitUntil(5_000) {
-            WallSettings(context).sunriseShownAt == wakeAt
-        })
-
         val sun = checkNotNull(device.find(awake.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
         fun progressOnMain(): Pair<Boolean, Float> {
             var result = false to 0f
@@ -244,98 +230,24 @@ class MemberNightDeviceTest {
             return result
         }
         assertTrue("Sunrise should start moving on Wake", device.waitUntil(3_000) { progressOnMain().first })
-        val wallPreferences = device.shell("run-as ${context.packageName} cat shared_prefs/wall.xml")
-        assertTrue(
-            "The sunrise marker should be written to disk before the animation begins",
-            wallPreferences.contains("<long name=\"sunriseShownAt\" value=\"${wakeAt.toEpochMilli()}\""),
-        )
         val startingProgress = progressOnMain().second
         Thread.sleep(500)
         assertTrue("Sun should rise smoothly instead of appearing at its final position", progressOnMain().second > startingProgress)
-
-        Thread.sleep(3_500)
-        assertEquals("Sun should rest in its risen position", 1f, progressOnMain().second, 0.001f)
-        assertFalse("Sunrise should play once", progressOnMain().first)
+        assertTrue(device.waitUntil(5_000) { progressOnMain().second == 1f && !progressOnMain().first })
         device.screenshot("ga27-alarm", expectedBackground = 0xFF226345.toInt())
-
         device.instrumentation.runOnMainSync { awake.recreate() }
         assertTrue("Activity recreation should produce a new instance", device.waitUntil(10_000) {
             device.resumed()?.let { it is WallActivity && it !== awake } == true
         })
         val recreated = checkNotNull(device.waitForResumed(WallActivity::class.java))
         assertTrue(device.waitFor(recreated) { device.shownText(it, "Tap anywhere to stop alarm") })
-        val restoredSun = checkNotNull(device.find(recreated.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
-        var restoredState = false to 0f
-        device.instrumentation.runOnMainSync { restoredState = restoredSun.isRising to restoredSun.riseProgress }
-        assertFalse("Recreating the activity must not replay the same Wake", restoredState.first)
-        assertEquals(1f, restoredState.second, 0.001f)
-        device.finishAll()
-        val relaunched = launchWithMemberPage()
-        assertTrue(device.waitFor(relaunched) { device.shownText(it, "Tap anywhere to stop alarm") })
-        val persistedSun = checkNotNull(device.find(relaunched.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
-        var persistedState = false to 0f
-        device.instrumentation.runOnMainSync { persistedState = persistedSun.isRising to persistedSun.riseProgress }
-        assertFalse("A fresh Activity must not replay an already shown Wake", persistedState.first)
-        assertEquals(1f, persistedState.second, 0.001f)
-        tapCenter(relaunched)
-        assertTrue(device.waitFor(relaunched) { !device.shownText(it, "Good morning!") })
+        val recreatedSun = checkNotNull(device.find(recreated.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+        assertTrue("Good morning should play the sunrise again after Activity recreation", device.waitUntil(3_000) { recreatedSun.isRising })
+        assertTrue(device.waitUntil(5_000) { !recreatedSun.isRising && recreatedSun.riseProgress == 1f })
+        tapCenter(recreated)
+        assertTrue(device.waitFor(recreated) { !device.shownText(it, "Good morning!") })
         recording.join(95_000)
         assertTrue("Sunrise screen recording should finish", !recording.isAlive)
-    }
-
-    @Test
-    fun prepareWakeForProcessRestartCheck() {
-        assumeTrue(InstrumentationRegistry.getArguments().getString("prepareWakeRestartProof") == "true")
-        device.shell("settings put global animator_duration_scale 1")
-        val wake = nextMinuteSoon()
-        scheduleBoth(MemberSchedule(wakeTime = wake, alarm = false))
-        val display = launchWithMemberPage()
-        assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
-        val awake = checkNotNull(device.waitForResumed(WallActivity::class.java))
-        val sun = checkNotNull(device.find(awake.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
-        assertTrue("The sunrise should be moving before the process restart check", device.waitUntil(5_000) {
-            var moving = false
-            device.instrumentation.runOnMainSync { moving = sun.isRising && sun.riseProgress > 0f }
-            moving
-        })
-        val wakeAt = settings.resolveMemberNight(Instant.now()).startedAt
-        assertEquals(wakeAt, settings.sunriseShownAt)
-        val wallPreferences = device.shell("run-as ${context.packageName} cat shared_prefs/wall.xml")
-        assertTrue(
-            "The exact Wake marker should be durable at the first moving frame",
-            wallPreferences.contains("<long name=\"sunriseShownAt\" value=\"${wakeAt.toEpochMilli()}\""),
-        )
-        leaveWakeForProcessRestartCheck = true
-    }
-
-    @Test
-    fun sunriseWaitsForDurableWriteBeforeAnimating() {
-        val queuedWriter = QueuedExecutor()
-        SunriseMarkerWrites.executor = queuedWriter
-        val wake = nextMinuteSoon()
-        scheduleBoth(MemberSchedule(wakeTime = wake, alarm = false))
-        val display = launchWithMemberPage()
-        assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
-        val awake = checkNotNull(device.waitForResumed(WallActivity::class.java))
-        val sun = checkNotNull(device.find(awake.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
-        assertTrue("The Wake screen should hold the sun below the horizon while storage is blocked", device.waitUntil(5_000) {
-            var waiting = false
-            device.instrumentation.runOnMainSync { waiting = !sun.isRising && sun.riseProgress == 0f }
-            waiting
-        })
-        val wakeAt = settings.resolveMemberNight(Instant.now()).startedAt
-        val beforeWrite = device.shell("run-as ${context.packageName} cat shared_prefs/wall.xml")
-        assertFalse("The blocked write must not already be on disk", beforeWrite.contains("${wakeAt.toEpochMilli()}"))
-        assertEquals(1, queuedWriter.size)
-
-        queuedWriter.runAll()
-        assertTrue("Motion should begin after the marker write succeeds", device.waitUntil(3_000) {
-            var moving = false
-            device.instrumentation.runOnMainSync { moving = sun.isRising && sun.riseProgress > 0f }
-            moving
-        })
-        val afterWrite = device.shell("run-as ${context.packageName} cat shared_prefs/wall.xml")
-        assertTrue(afterWrite.contains("<long name=\"sunriseShownAt\" value=\"${wakeAt.toEpochMilli()}\""))
     }
 
     @Test
@@ -502,23 +414,6 @@ class MemberNightDeviceTest {
     private fun scheduleBoth(schedule: MemberSchedule) {
         device.instrumentation.runOnMainSync {
             settings.memberSettings = MemberSettings(weekday = schedule, weekend = schedule)
-        }
-    }
-
-    private class QueuedExecutor : Executor {
-        private val tasks = ArrayDeque<Runnable>()
-
-        val size: Int get() = synchronized(tasks) { tasks.size }
-
-        override fun execute(command: Runnable) {
-            synchronized(tasks) { tasks.addLast(command) }
-        }
-
-        fun runAll() {
-            while (true) {
-                val next = synchronized(tasks) { tasks.pollFirst() } ?: return
-                next.run()
-            }
         }
     }
 

@@ -37,15 +37,12 @@ internal class MemberNightDisplay(
     private val activity: Activity,
     private val settings: WallSettings,
     pickServer: () -> Unit,
-    restoredSunriseStartedAt: Instant? = null,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val refresh = Runnable(::showCurrent)
     private val idleDim = MemberIdleDim(activity.window)
     private var active = false
     private var state: MemberNightState? = null
-    internal var sunriseStartedAt: Instant? = restoredSunriseStartedAt ?: settings.sunriseShownAt
-        private set
     private var nightLight = true
     private var brightUntil = 0L
     private var offline = false
@@ -211,20 +208,7 @@ internal class MemberNightDisplay(
                 wakeHint.setText(if (ringing) R.string.member_alarm_stop else R.string.member_wake_continue)
                 morning.shown(true)
                 cover.setBackgroundColor(WAKE_BACKGROUND)
-                if (changed) {
-                    sunriseStartedAt = current.startedAt
-                    val wakeAt = current.startedAt
-                    val shouldRise = settings.markSunriseShown(wakeAt) { persisted ->
-                        if (!persisted || !active || settings.displayMode != DisplayMode.MEMBER ||
-                            state?.screen != MemberScreen.WAKE || state?.startedAt != wakeAt
-                        ) {
-                            if (!persisted && active && state?.startedAt == wakeAt) sunrise.showRisen()
-                            return@markSunriseShown
-                        }
-                        sunrise.startRise()
-                    }
-                    if (shouldRise) sunrise.showBelowHorizon() else sunrise.showRisen()
-                }
+                if (changed) sunrise.startRise()
             }
         }
         if (current.screen != MemberScreen.WAKE) sunrise.stopAndReset()
@@ -419,20 +403,6 @@ internal class MemberNightDisplay(
                 }
                 start()
             }
-        }
-
-        fun showBelowHorizon() {
-            animator?.cancel()
-            animator = null
-            rise = 0f
-            invalidate()
-        }
-
-        fun showRisen() {
-            animator?.cancel()
-            animator = null
-            rise = 1f
-            invalidate()
         }
 
         fun stopAndReset() {

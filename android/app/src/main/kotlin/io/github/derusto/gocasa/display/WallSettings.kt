@@ -1,33 +1,11 @@
 package io.github.derusto.gocasa.display
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.util.Log
 import io.github.derusto.gocasa.display.camerawake.DEFAULT_WAKE_SENSITIVITY
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.update.LatestRelease
 import java.time.Instant
 import java.time.ZoneId
-import java.util.concurrent.Executor
-import java.util.concurrent.Executors
-
-private val PENDING_SUNRISE_WRITES_LOCK = Any()
-private val pendingSunriseWrites = mutableMapOf<String, MutableList<(Boolean) -> Unit>>()
-
-/** Keeps sunrise disk work serialized without holding a lock that the UI path needs. */
-internal object SunriseMarkerWrites {
-    private val defaultExecutor = Executors.newSingleThreadExecutor { task ->
-        Thread(task, "member-sunrise-state").apply { isDaemon = true }
-    }
-    @Volatile var executor: Executor = defaultExecutor
-
-    fun execute(task: Runnable) = executor.execute(task)
-
-    fun restoreDefault() {
-        executor = defaultExecutor
-    }
-}
 
 /** Per-device values shared by the Wall Activity and Display settings. */
 internal class WallSettings(private val context: Context) {
@@ -115,62 +93,6 @@ internal class WallSettings(private val context: Context) {
     fun dismissMemberWake(startedAt: Instant) {
         preferences.edit().putLong("dismissedWakeAt", startedAt.toEpochMilli()).apply()
     }
-
-    /** The Wake claimed for its one-shot sun animation, persisted across process restarts. */
-    val sunriseShownAt: Instant?
-        get() = timestamp("sunriseShownAt")
-
-    fun hasShownSunrise(at: Instant): Boolean {
-        val key = at.toEpochMilli().toString()
-        if (synchronized(PENDING_SUNRISE_WRITES_LOCK) { key in pendingSunriseWrites }) return true
-        return isSunriseDurable(key, at)
-    }
-
-    /** Returns false if this Wake is already durable; otherwise calls back after the durable write. */
-    fun markSunriseShown(at: Instant, onPersisted: (Boolean) -> Unit): Boolean {
-        val key = at.toEpochMilli().toString()
-        synchronized(PENDING_SUNRISE_WRITES_LOCK) {
-            if (isSunriseDurable(key, at)) return false
-            val existing = pendingSunriseWrites[key]
-            if (existing != null) {
-                existing += onPersisted
-                return true
-            }
-            pendingSunriseWrites[key] = mutableListOf(onPersisted)
-        }
-
-        SunriseMarkerWrites.execute {
-            val persisted = runCatching {
-                val legacyWakes = preferences.getStringSet("sunriseShownWakes", emptySet()).orEmpty()
-                    .mapNotNull(String::toLongOrNull)
-                    .sorted()
-                val priorHistory = MemberSunriseHistory.decode(preferences.getString("sunriseShownWakeHistory", null))
-                    .ifEmpty { legacyWakes }
-                val history = MemberSunriseHistory.append(priorHistory, at.toEpochMilli())
-                preferences.edit()
-                    .putLong("sunriseShownAt", at.toEpochMilli())
-                    .putString("sunriseShownWakeHistory", MemberSunriseHistory.encode(history))
-                    .commit()
-            }.onFailure { Log.e("WallSettings", "Could not persist the Member sunrise marker", it) }
-                .getOrDefault(false)
-            if (!persisted) Log.e("WallSettings", "Could not persist the Member sunrise marker")
-            val callbacks = synchronized(PENDING_SUNRISE_WRITES_LOCK) {
-                pendingSunriseWrites.remove(key).orEmpty().toList()
-            }
-            Handler(Looper.getMainLooper()).post {
-                callbacks.forEach { callback ->
-                    runCatching { callback(persisted) }
-                        .onFailure { Log.e("WallSettings", "Could not finish the Member sunrise write", it) }
-                }
-            }
-        }
-        return true
-    }
-
-    private fun isSunriseDurable(key: String, at: Instant): Boolean =
-        key in preferences.getStringSet("sunriseShownWakes", emptySet()).orEmpty() ||
-            at.toEpochMilli() in MemberSunriseHistory.decode(preferences.getString("sunriseShownWakeHistory", null)) ||
-            sunriseShownAt == at
 
     fun wakeAlarmApplies(at: Instant, now: Instant): Boolean {
         if (displayMode != DisplayMode.MEMBER) return false
