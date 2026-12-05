@@ -2,6 +2,7 @@ package io.github.derusto.gocasa.display.setup
 
 import android.app.Activity
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -25,7 +26,7 @@ internal class ServerPermissionsSection(private val activity: Activity, private 
             }
             // An odd last step keeps the width of a column instead of stretching across the row.
             repeat(COLUMNS - steps.size) {
-                row.addView(android.view.View(context), LinearLayout.LayoutParams(0, 0, 1f))
+                row.addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
             }
             addView(row)
         }

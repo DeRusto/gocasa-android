@@ -11,10 +11,10 @@ internal fun sensitivityWords(score: Int): Int = when {
     else -> R.string.settings_sensitivity_very_low
 }
 
-/** What the camera sees now against the wake level, or null before there is a score. */
-internal fun motionNow(score: Int?, threshold: Int): Int? = when {
+/** What the camera sees now against the wake level, or null before there is a score. Same test as the detector's. */
+internal fun motionNow(score: Double?, threshold: Double): Int? = when {
     score == null -> null
+    score >= threshold -> R.string.settings_motion_enough
     score < 1 -> R.string.settings_motion_none
-    score < threshold -> R.string.settings_motion_below
-    else -> R.string.settings_motion_enough
+    else -> R.string.settings_motion_below
 }

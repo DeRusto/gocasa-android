@@ -90,7 +90,6 @@
     <string name="member_time_value">%1$s · %2$s</string>
     <string name="member_schedule_control">%1$s, %2$s</string>
     <string name="member_alarm">Alarm</string>
-    <string name="member_alarm_volume">Alarm volume</string>
     <string name="member_alarm_volume_value">Alarm volume · %1$d of %2$d</string>
     <string name="member_alarm_ringing">Wake alarm ringing</string>
     <string name="member_alarm_stop">Tap to stop alarm</string>

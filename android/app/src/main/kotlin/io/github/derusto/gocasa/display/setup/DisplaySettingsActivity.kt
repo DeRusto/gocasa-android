@@ -8,23 +8,18 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.R
 import io.github.derusto.gocasa.display.WallSettings
 import io.github.derusto.gocasa.display.camerawake.CameraWakeService
-import io.github.derusto.gocasa.display.camerawake.CameraWakeState
 import io.github.derusto.gocasa.display.camerawake.CameraWakeStatus
 import io.github.derusto.gocasa.display.camerawake.CameraWakeStatusBoard
 import io.github.derusto.gocasa.display.server.GoCasaApi
 import io.github.derusto.gocasa.display.update.UpdateSection
 import java.util.concurrent.Executors
-import kotlin.math.roundToInt
 
 /** Display settings: the mode, the version and update, each setup step's status with a Fix, and the mode's own controls. */
 class DisplaySettingsActivity : Activity() {
@@ -91,10 +86,7 @@ class DisplaySettingsActivity : Activity() {
     /** The title with Back to display beside it, so leaving never needs a scroll to the end. */
     private fun LinearLayout.titleBar() {
         val bar = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        text(size = 26f, top = 0, value = getString(R.string.settings_title)).also {
-            removeView(it)
-            bar.addView(it, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        }
+        bar.text(size = 26f, top = 0, value = getString(R.string.settings_title), params = fillWidth())
         bar.button(R.string.settings_back_to_display, roomy = true) { finish() }
         addView(bar)
     }

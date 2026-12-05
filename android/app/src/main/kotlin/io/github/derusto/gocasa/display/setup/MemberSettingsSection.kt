@@ -122,8 +122,7 @@ internal class MemberSettingsSection(
 
     private fun LinearLayout.sleepSound(current: SleepSound, volume: View) {
         val row = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        val label = row.text(size = 18f, top = 0, value = context.getString(R.string.member_sleep_sound))
-            .also { row.removeView(it); row.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
+        val label = row.text(size = 18f, top = 0, value = context.getString(R.string.member_sleep_sound), params = fillWidth())
         val sounds = SleepSound.entries
         val names = sounds.map { sound ->
             context.getString(when (sound) {

@@ -25,21 +25,31 @@ class WakeSensitivityWordsTest {
 
     @Test
     fun noScoreYetSaysNothingAboutMovement() {
-        assertEquals(null, motionNow(score = null, threshold = 12))
+        assertEquals(null, motionNow(score = null, threshold = 12.0))
     }
 
     @Test
     fun aScoreBelowOneIsNoMovement() {
-        assertEquals(R.string.settings_motion_none, motionNow(score = 0, threshold = 12))
+        assertEquals(R.string.settings_motion_none, motionNow(score = 0.0, threshold = 12.0))
     }
 
     @Test
     fun aScoreBelowTheThresholdIsNotEnoughToWake() {
-        assertEquals(R.string.settings_motion_below, motionNow(score = 11, threshold = 12))
+        assertEquals(R.string.settings_motion_below, motionNow(score = 11.0, threshold = 12.0))
+    }
+
+    @Test
+    fun aFractionalScoreBelowTheThresholdIsNotEnoughEvenWhenItRoundsUp() {
+        assertEquals(R.string.settings_motion_below, motionNow(score = 9.6, threshold = 10.0))
+    }
+
+    @Test
+    fun atLevelZeroAnyScoreWakesSoItIsNeverNoMovement() {
+        assertEquals(R.string.settings_motion_enough, motionNow(score = 0.0, threshold = 0.0))
     }
 
     @Test
     fun aScoreAtTheThresholdIsEnoughToWake() {
-        assertEquals(R.string.settings_motion_enough, motionNow(score = 12, threshold = 12))
+        assertEquals(R.string.settings_motion_enough, motionNow(score = 12.0, threshold = 12.0))
     }
 }

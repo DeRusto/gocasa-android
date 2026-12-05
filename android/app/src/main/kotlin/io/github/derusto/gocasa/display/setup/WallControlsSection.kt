@@ -23,17 +23,17 @@ internal class WallControlsSection(
     private lateinit var meter: ProgressBar
     private lateinit var motion: TextView
     private lateinit var overlayNote: TextView
-    private var lastScore: Int? = null
+    private var lastScore: Double? = null
     private var cameraRunning = false
 
     fun addTo(parent: LinearLayout) = parent.columns(left = { sensitivity() }, right = { screenOff() })
 
     fun showCameraStatus(status: CameraWakeStatus) {
         cameraRunning = status.state == CameraWakeState.RUNNING
-        lastScore = status.score?.roundToInt()
-        meter.progress = if (cameraRunning) lastScore ?: 0 else 0
+        lastScore = status.score
+        meter.progress = if (cameraRunning) lastScore?.roundToInt() ?: 0 else 0
         motion.text = if (cameraRunning) {
-            motionNow(lastScore, settings.wakeSensitivity.roundToInt())?.let(activity::getString)
+            motionNow(lastScore, settings.wakeSensitivity)?.let(activity::getString)
                 ?: activity.getString(R.string.settings_camera_starting)
         } else {
             activity.getString(
@@ -87,7 +87,7 @@ internal class WallControlsSection(
         val value = settings.wakeSensitivity.roundToInt()
         levelText.setText(sensitivityWords(value))
         meter.secondaryProgress = value // The mark the score must reach.
-        if (cameraRunning) motionNow(lastScore, value)?.let(motion::setText)
+        if (cameraRunning) motionNow(lastScore, settings.wakeSensitivity)?.let(motion::setText)
     }
 
     private fun LinearLayout.screenOff() {

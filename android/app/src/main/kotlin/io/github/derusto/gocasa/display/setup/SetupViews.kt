@@ -48,13 +48,21 @@ internal val DisplayMode.settingsHoldHint: Int
 
 internal fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-internal fun LinearLayout.text(size: Float = 18f, color: Int? = null, top: Int = 8, value: CharSequence = "") =
-    TextView(context).apply {
-        textSize = size
-        text = value
-        color?.let(::setTextColor)
-        setPadding(0, context.dp(top), 0, 0)
-    }.also(::addView)
+internal fun LinearLayout.text(
+    size: Float = 18f,
+    color: Int? = null,
+    top: Int = 8,
+    value: CharSequence = "",
+    params: LinearLayout.LayoutParams? = null,
+) = TextView(context).apply {
+    textSize = size
+    text = value
+    color?.let(::setTextColor)
+    setPadding(0, context.dp(top), 0, 0)
+}.also { if (params == null) addView(it) else addView(it, params) }
+
+/** Layout params that share the row's spare width equally with other weight-1 views. */
+internal fun fillWidth() = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 
 /** The smallest comfortable touch target. */
 internal const val TOUCH_TARGET_DP = 48

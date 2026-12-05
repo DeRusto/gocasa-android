@@ -66,6 +66,35 @@ class SettingsLayoutDeviceTest {
         device.clickButton(screen, "Choose Member")
         Thread.sleep(2000)
         device.screenshot("$prefix-member-chooser-long")
+        val dialog = device.resumed()?.let { it as? DisplaySettingsActivity }
+        assertTrue(dialog != null)
+        // The dialog is its own window: read it through accessibility.
+        val list = device.instrumentation.uiAutomation.rootInActiveWindow
+            .findAccessibilityNodeInfosByText("Member 4").firstOrNull()
+        assertTrue("a Member row is in the list", list != null)
+        val rows = device.instrumentation.uiAutomation.rootInActiveWindow.findAccessibilityNodeInfosByText("Mia")
+        assertTrue("the current Member is checked", rows.any { it.isChecked })
+        val scrollable = generateSequence(list) { it.parent }.any { it.isScrollable }
+        assertTrue("a long household scrolls", scrollable)
+    }
+
+    @Test
+    fun updatesAreReachableWithoutScrolling() {
+        settings.showMember(3)
+        val screen = openSettings()
+        var bottom = 0
+        var viewport = 0
+        device.instrumentation.runOnMainSync {
+            val scroll = device.find(screen.window.decorView) { it is ScrollView } as ScrollView
+            val button = device.find(scroll) { it is Button && it.text.toString() == "Check now" }!!
+            val location = IntArray(2)
+            button.getLocationInWindow(location)
+            val scrollLocation = IntArray(2)
+            scroll.getLocationInWindow(scrollLocation)
+            bottom = location[1] + button.height - scrollLocation[1]
+            viewport = scroll.height
+        }
+        assertTrue("Check now ($bottom) is inside the first screen ($viewport)", bottom <= viewport)
     }
 
     @Test
@@ -74,7 +103,10 @@ class SettingsLayoutDeviceTest {
     }
 
     @Test
-    fun memberControlsAreAtLeast48DpAndInsideTheWidth() = assertControlsFit()
+    fun memberControlsAreAtLeast48DpAndInsideTheWidth() {
+        settings.showMember(3)
+        assertControlsFit()
+    }
 
     @Test
     fun wallControlsAreAtLeast48DpAndInsideTheWidth() {
@@ -96,7 +128,6 @@ class SettingsLayoutDeviceTest {
     }
 
     private fun assertControlsFit() {
-        if (settings.displayMode == DisplayMode.MEMBER || settings.memberId != null) settings.showMember(3)
         val screen = openSettings()
         val small = mutableListOf<String>()
         val wide = mutableListOf<String>()
