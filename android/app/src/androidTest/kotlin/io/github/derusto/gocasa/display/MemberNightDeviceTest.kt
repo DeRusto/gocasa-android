@@ -4,11 +4,13 @@ import android.app.Activity
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.PowerManager
 import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inspector.WindowInspector
 import android.webkit.WebView
 import android.widget.TextView
 import io.github.derusto.gocasa.display.server.SavedServer
@@ -96,6 +98,26 @@ class MemberNightDeviceTest {
         val reopened = device.launch(WallActivity::class.java)
         assertMemberPage(reopened)
         assertEquals(MemberScreen.DAY, settings.resolveMemberNight(Instant.now()).screen)
+    }
+
+    @Test
+    fun landscapeEndNightPinPadKeepsAllControlsVisibleWhenAnAdminIsBlocked() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && device.canCheckLandscapePinPadFit())
+        val display = launchWithMemberPage()
+        bedtimeFromPage(display)
+        openEndNight(display)
+        server.pinResult = "blocked"
+        submitPin("0042")
+        val blocked = context.getString(R.string.admin_pin_blocked)
+        assertTrue(waitForNode(blocked))
+        assertTrue(device.waitUntil(5_000) {
+            node("1", button = true)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        })
+
+        val prompt = context.getString(R.string.member_end_night_pin)
+        device.assertPinPadFits("End Night screen", blocked) {
+            WindowInspector.getGlobalWindowViews().firstOrNull { device.shownText(it, prompt) }
+        }
     }
 
     @Test

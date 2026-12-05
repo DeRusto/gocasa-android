@@ -4,14 +4,12 @@ import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.Context
-import android.graphics.Rect
 import android.os.Bundle
 import android.text.format.DateFormat
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
-import android.widget.Button
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
@@ -98,43 +96,16 @@ class DisplaySettingsDeviceTest {
 
     @Test
     fun landscapePinPadKeepsAllControlsVisibleWhenAnAdminIsBlocked() {
-        val config = context.resources.configuration
-        assumeTrue(config.screenWidthDp >= 780 && config.screenHeightDp >= 320 && config.fontScale <= 1f)
+        assumeTrue(device.canCheckLandscapePinPadFit())
         settings.showMember(3)
         val screen = device.launch(DisplaySettingsActivity::class.java)
         server.pinResult = "blocked"
         device.enterAdminPin(screen)
-        val blocked = "This Admin’s PIN is blocked. Wait before trying again, or choose another Admin."
+        val blocked = context.getString(R.string.admin_pin_blocked)
         assertTrue(device.waitFor(screen) { device.shownText(it, blocked) })
         device.clickButton(screen, "1")
 
-        val buttonLabels = (0..9).map(Int::toString) + listOf("⌫", "Unlock settings", "Back to display")
-        val clipped = mutableListOf<String>()
-        val undersized = mutableListOf<String>()
-        device.instrumentation.runOnMainSync {
-            val root = screen.window.decorView
-            val controls = buttonLabels.associateWith { label ->
-                device.find(root) { it is Button && it.text.toString() == label }
-            } + ("Admin chooser" to device.find(root) { it is Spinner })
-            val messages = listOf("●", blocked).associateWith { label ->
-                device.find(root) { it is TextView && it.text.toString() == label }
-            }
-            for ((label, view) in controls + messages) {
-                val visible = Rect()
-                if (view == null || !view.getLocalVisibleRect(visible) ||
-                    visible.width() != view.width || visible.height() != view.height
-                ) {
-                    clipped += label
-                }
-                if (label in controls && view != null &&
-                    (view.height < screen.dp(48) || view.width < screen.dp(48))
-                ) {
-                    undersized += label
-                }
-            }
-        }
-        assertTrue("Missing or clipped PIN pad elements: $clipped", clipped.isEmpty())
-        assertTrue("PIN pad controls smaller than 48 dp: $undersized", undersized.isEmpty())
+        device.assertPinPadFits("Unlock settings", blocked) { screen.window.decorView }
     }
 
     @Test
