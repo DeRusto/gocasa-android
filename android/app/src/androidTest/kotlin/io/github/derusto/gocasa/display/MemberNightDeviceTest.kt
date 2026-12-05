@@ -163,6 +163,7 @@ class MemberNightDeviceTest {
 
     @Test
     fun savedBedtimeStartsNightAndEditedSilentWakeWorksOffline() {
+        device.shell("settings put global animator_duration_scale 1")
         val display = launchWithMemberPage()
         val bedtime = nextMinuteSoon()
         val daytime = settings.memberSettings.weekday
@@ -198,6 +199,11 @@ class MemberNightDeviceTest {
             var settled = false
             device.instrumentation.runOnMainSync { settled = !sunrise.isRising && sunrise.riseProgress == 1f }
             settled
+        })
+        assertTrue("Rays should shimmer once the sun has risen", device.waitUntil(2_000) {
+            var shimmering = false
+            device.instrumentation.runOnMainSync { shimmering = sunrise.isShimmering }
+            shimmering
         })
         device.screenshot("ga27-wake", expectedBackground = 0xFF226345.toInt())
         tapCenter(display)
@@ -307,6 +313,9 @@ class MemberNightDeviceTest {
             progressAfterDismissal = sun.riseProgress
         }
         assertFalse("Dismissing Wake must stop the sunrise animator", risingAfterDismissal)
+        var shimmeringAfterDismissal = true
+        device.instrumentation.runOnMainSync { shimmeringAfterDismissal = sun.isShimmering }
+        assertFalse("Dismissing Wake must stop the ray shimmer", shimmeringAfterDismissal)
         assertEquals("Dismissal should release the animation in its resting state", 1f, progressAfterDismissal, 0.001f)
     }
 
@@ -322,6 +331,9 @@ class MemberNightDeviceTest {
         var state = true to 0f
         device.instrumentation.runOnMainSync { state = sun.isRising to sun.riseProgress }
         assertFalse("Disabled system animations should not start a ValueAnimator", state.first)
+        var shimmering = true
+        device.instrumentation.runOnMainSync { shimmering = sun.isShimmering }
+        assertFalse("Reduced motion should keep the rays still", shimmering)
         assertEquals("Reduced motion should show the resting sun", 1f, state.second, 0.001f)
         assertTrue(device.shownText(display.window.decorView, "Tap anywhere to return to your page"))
         tapCenter(display)

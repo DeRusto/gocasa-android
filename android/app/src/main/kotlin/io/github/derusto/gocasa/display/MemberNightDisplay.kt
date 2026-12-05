@@ -1,5 +1,7 @@
 package io.github.derusto.gocasa.display
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
@@ -18,6 +20,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
@@ -325,7 +328,7 @@ internal class MemberNightDisplay(
         ).apply { this.topMargin = topMargin }
     }
 
-    /** Small native sunrise; no bitmap, video, or continuously running redraw loop. */
+    /** Small native sunrise; no bitmap or video; after the rise one animator redraws the shimmering rays. */
     internal class SunriseView(context: Activity) : View(context) {
         private val sunPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SUN_COLOR }
         private val sunOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -349,8 +352,20 @@ internal class MemberNightDisplay(
         private val rayPath = Path()
         private var rise = 1f
         private var animator: ValueAnimator? = null
+        private var shimmerAnimator: ValueAnimator? = null
+        private var shimmerStartMs = 0L
+        private val scratch = FloatArray(2)
+        internal val isShimmering get() = shimmerAnimator?.isRunning == true
+        private val shimmering get() = shimmerAnimator != null
         internal val isRising get() = animator?.isRunning == true
         internal val riseProgress get() = rise
+
+        /** Writes the point at [angle] degrees and [distance] sun radii into [scratch]; no allocation. */
+        private fun point(angle: Float, distance: Float, centerX: Float, centerY: Float, radius: Float) {
+            val radians = Math.toRadians((angle - 90f).toDouble())
+            scratch[0] = centerX + kotlin.math.cos(radians).toFloat() * radius * distance
+            scratch[1] = centerY + kotlin.math.sin(radians).toFloat() * radius * distance
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -360,25 +375,26 @@ internal class MemberNightDisplay(
             val horizonY = height * 0.84f
             val radius = diameter / 2f
             val centerY = horizonY + radius * (1.62f - 3.32f * rise)
-            fun point(angle: Float, distance: Float): Pair<Float, Float> {
-                val radians = Math.toRadians((angle - 90f).toDouble())
-                return (centerX + kotlin.math.cos(radians).toFloat() * radius * distance) to
-                    (centerY + kotlin.math.sin(radians).toFloat() * radius * distance)
-            }
-            rayPath.reset()
+            val elapsed = SystemClock.uptimeMillis() - shimmerStartMs
+            rayPath.rewind()
             val step = 360f / RAY_COUNT
             for (ray in 0 until RAY_COUNT) {
                 val angle = ray * step
-                val leftControl = point(angle - step * 0.28f, 1.47f)
-                val tip = point(angle, 1.55f)
-                val rightControl = point(angle + step * 0.28f, 1.47f)
-                val valley = point(angle + step * 0.5f, 1.20f)
+                val reach = if (shimmering) SunRayShimmer.tipOffset(ray, elapsed) else 0f
                 if (ray == 0) {
-                    val start = point(angle - step * 0.5f, 1.20f)
-                    rayPath.moveTo(start.first, start.second)
+                    point(angle - step * 0.5f, 1.20f, centerX, centerY, radius)
+                    rayPath.moveTo(scratch[0], scratch[1])
                 }
-                rayPath.quadTo(leftControl.first, leftControl.second, tip.first, tip.second)
-                rayPath.quadTo(rightControl.first, rightControl.second, valley.first, valley.second)
+                point(angle - step * 0.28f, 1.47f + reach, centerX, centerY, radius)
+                val leftX = scratch[0]
+                val leftY = scratch[1]
+                point(angle, 1.55f + reach, centerX, centerY, radius)
+                rayPath.quadTo(leftX, leftY, scratch[0], scratch[1])
+                point(angle + step * 0.28f, 1.47f + reach, centerX, centerY, radius)
+                val rightX = scratch[0]
+                val rightY = scratch[1]
+                point(angle + step * 0.5f, 1.20f, centerX, centerY, radius)
+                rayPath.quadTo(rightX, rightY, scratch[0], scratch[1])
             }
             rayPath.close()
             canvas.save()
@@ -393,6 +409,7 @@ internal class MemberNightDisplay(
 
         fun startRise() {
             animator?.cancel()
+            stopShimmer()
             if (!ValueAnimator.areAnimatorsEnabled()) {
                 rise = 1f
                 invalidate()
@@ -407,13 +424,48 @@ internal class MemberNightDisplay(
                     rise = it.animatedValue as Float
                     invalidate()
                 }
+                addListener(object : AnimatorListenerAdapter() {
+                    private var cancelled = false
+                    override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (!cancelled) startShimmer()
+                    }
+                })
                 start()
             }
+        }
+
+        /** One frame-driven animator that only invalidates; the wobble itself is computed in onDraw. */
+        private fun startShimmer() {
+            if (!ValueAnimator.areAnimatorsEnabled() || shimmerAnimator != null) return
+            shimmerStartMs = SystemClock.uptimeMillis()
+            shimmerAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = SHIMMER_FRAME_LOOP_MS
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = LinearInterpolator()
+                addUpdateListener { invalidate() }
+                addListener(object : AnimatorListenerAdapter() {
+                    // Android ends repeating animators when the duration scale drops to 0 mid-run.
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (shimmerAnimator === animation) {
+                            shimmerAnimator = null
+                            invalidate()
+                        }
+                    }
+                })
+                start()
+            }
+        }
+
+        private fun stopShimmer() {
+            shimmerAnimator?.cancel()
+            shimmerAnimator = null
         }
 
         fun stopAndReset() {
             animator?.cancel()
             animator = null
+            stopShimmer()
             rise = 1f
             invalidate()
         }
@@ -421,11 +473,13 @@ internal class MemberNightDisplay(
         override fun onDetachedFromWindow() {
             animator?.cancel()
             animator = null
+            stopShimmer()
             super.onDetachedFromWindow()
         }
 
         private companion object {
             const val SUNRISE_DURATION_MS = 2_800L
+            const val SHIMMER_FRAME_LOOP_MS = 1_000L
             const val RAY_COUNT = 12
             const val RAY_COLOR = 0xFFDDB200.toInt()
             const val SUN_COLOR = 0xFFFFDA44.toInt()
