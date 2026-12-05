@@ -88,7 +88,11 @@ class SetupActivity : Activity() {
             addView(Space(context), LinearLayout.LayoutParams(0, 0, 1f))
             next = button(R.string.setup_next, roomy = true, minWidth = NAV_MIN_WIDTH_DP) { goNext() }
         }
-        addView(nav, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        addView(
+            nav,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(8) },
+        )
     }
 
     /** A text view's maximum width only applies when it wraps its content, not when it fills the width. */
