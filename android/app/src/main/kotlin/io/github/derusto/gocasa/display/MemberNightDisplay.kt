@@ -48,7 +48,7 @@ internal class MemberNightDisplay(
     private var offline = false
     private var pinDialog: Dialog? = null
 
-    private val clock = label(44f)
+    private val clock = label(44f).apply { id = R.id.member_night_clock }
     private val nextWake = label(16f)
     private val nightHint = label(14f).apply {
         setText(R.string.member_night_brighten)
@@ -296,7 +296,7 @@ internal class MemberNightDisplay(
         clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
         clock.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            (size * 1.35f).toInt(),
+            (size * 1.18f).toInt(),
         )
     }
 
@@ -452,7 +452,7 @@ internal class MemberNightDisplay(
 internal object MemberNightSizing {
     fun clockTextSize(width: Float, height: Float, reservedBottom: Float, measureAt: (Float) -> Float): Float {
         val availableHeight = (height - reservedBottom).coerceAtLeast(0f)
-        val size = minOf(availableHeight * 0.52f, width * 0.20f)
+        val size = minOf(availableHeight * 0.82f, width * 0.32f)
         val measured = measureAt(size)
         return if (measured > width * 0.86f) size * (width * 0.86f / measured) else size
     }

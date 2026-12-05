@@ -11,14 +11,14 @@ class MemberNightSizingTest {
         val tablet = MemberNightSizing.clockTextSize(1600f, 900f, 112f) { it * 2.8f }
 
         assertTrue(tablet > echoShow5)
-        assertEquals((480f - 112f) * 0.52f, echoShow5, 0.01f)
+        assertEquals(minOf((480f - 112f) * 0.82f, 960f * 0.86f / 2.8f), echoShow5, 0.01f)
     }
 
     @Test
     fun clockShrinksToFitA_wideTimeFormat() {
         val size = MemberNightSizing.clockTextSize(960f, 480f, 112f) { it * 7f }
 
-        assertTrue(size < (480f - 112f) * 0.52f)
+        assertTrue(size < (480f - 112f) * 0.82f)
         assertEquals(960f * 0.86f / 7f, size, 0.01f)
     }
 
@@ -35,7 +35,7 @@ class MemberNightSizingTest {
         val clockSize = MemberNightSizing.clockTextSize(800f, clockHeight.toFloat(), 0f) { it * 0.4f }
 
         assertEquals(212, panelHeight)
-        assertTrue(clockSize * 1.35f + wakeHeight + cueHeight + spacing <= panelHeight)
+        assertTrue(clockSize * 1.18f + wakeHeight + cueHeight + spacing <= panelHeight)
         assertTrue(topMargin + panelHeight + actionAndInsets <= screenHeight)
     }
 }

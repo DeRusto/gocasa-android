@@ -83,12 +83,10 @@ class MemberNightDeviceTest {
         assertTrue(device.shownText(display.window.decorView, context.getString(R.string.member_night_brighten)))
         assertEquals(0f, brightness(display), 0f)
         val dim = clockColor(display)
+        assertEquals(0xFFBD824A.toInt(), dim)
         device.screenshot("ga27-night-dim")
-        val nightClock = device.find(display.window.decorView) {
-            it is TextView && it.text.toString().contains(":")
-        } as TextView
-        assertFullyVisible(display, nightClock.text.toString())
-        assertTrue("Night clock text was unexpectedly short: ${nightClock.text}", nightClock.text.toString().length >= 5)
+        val nightClock = device.find(display.window.decorView) { it.id == R.id.member_night_clock } as TextView
+        assertViewFullyVisible(nightClock, "Night clock")
         if (device.canCheckLandscapePinPadFit()) {
             val minClockSizeDp = if (display.resources.configuration.screenHeightDp >= 360) 100f else 72f
             assertTrue(
@@ -114,6 +112,7 @@ class MemberNightDeviceTest {
 
         tapCenter(display)
         assertTrue(device.waitUntil(3_000) { clockColor(display) != dim })
+        assertEquals(0xFFFFCF89.toInt(), clockColor(display))
         assertEquals(0f, brightness(display), 0f)
         device.screenshot("ga27-night-bright")
         assertTrue(device.waitUntil(12_000) { clockColor(display) == dim })
@@ -396,6 +395,15 @@ class MemberNightDeviceTest {
         assertTrue("$text should be entirely visible on screen", visible)
     }
 
+    private fun assertViewFullyVisible(view: View, description: String) {
+        var visible = false
+        device.instrumentation.runOnMainSync {
+            val bounds = android.graphics.Rect()
+            visible = view.getGlobalVisibleRect(bounds) && bounds.width() == view.width && bounds.height() == view.height
+        }
+        assertTrue("$description should be entirely visible on screen", visible)
+    }
+
     private fun bedtimeFromPage(activity: Activity, withNightLight: Boolean = true) {
         device.instrumentation.runOnMainSync {
             webView(activity.window.decorView)!!.evaluateJavascript(
@@ -447,7 +455,7 @@ class MemberNightDeviceTest {
     private fun clockColor(activity: Activity): Int {
         var result = CLOCK_COLOR_MISSING
         device.instrumentation.runOnMainSync {
-            val clock = device.find(activity.window.decorView) { it is TextView && it.text.toString().contains(":") } as TextView?
+            val clock = device.find(activity.window.decorView) { it.id == R.id.member_night_clock } as TextView?
             if (clock != null) result = clock.currentTextColor
         }
         assertNotEquals(CLOCK_COLOR_MISSING, result)

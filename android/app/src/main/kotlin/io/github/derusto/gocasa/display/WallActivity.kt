@@ -72,20 +72,16 @@ class WallActivity : Activity() {
         settings = WallSettings(this)
         mode = settings.displayMode
         UpdateChecks.startDaily(this)
-        if (mode == DisplayMode.MEMBER) showMember(savedInstanceState) else showWall(savedInstanceState)
+        if (mode == DisplayMode.MEMBER) showMember() else showWall(savedInstanceState)
     }
 
-    private fun showMember(savedInstanceState: Bundle?) {
+    private fun showMember() {
         CameraWakeService.stop(this)
         memberNight = MemberNightDisplay(this, settings, ::pickServer)
         member = MemberDisplay(
             this, settings, ::openSettings, ::pickServer, memberNight::outageChanged, memberNight::startBedtime,
         ) { corner.isHolding }
         showDisplay(memberNight.wrap(member.view))
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
     }
 
     private fun showWall(savedInstanceState: Bundle?) {
