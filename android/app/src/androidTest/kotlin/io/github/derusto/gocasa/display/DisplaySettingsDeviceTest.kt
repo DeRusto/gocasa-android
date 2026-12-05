@@ -27,6 +27,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -91,6 +92,20 @@ class DisplaySettingsDeviceTest {
         assertTrue(device.waitUntil(5_000) { device.resumed()?.let { it is DisplaySettingsActivity && it !== screen } == true })
         assertLocked(device.resumed()!!)
         assertEquals(3, server.pinChecks)
+    }
+
+    @Test
+    fun landscapePinPadKeepsAllControlsVisibleWhenAnAdminIsBlocked() {
+        assumeTrue(device.canCheckLandscapePinPadFit())
+        settings.showMember(3)
+        val screen = device.launch(DisplaySettingsActivity::class.java)
+        server.pinResult = "blocked"
+        device.enterAdminPin(screen)
+        val blocked = context.getString(R.string.admin_pin_blocked)
+        assertTrue(device.waitFor(screen) { device.shownText(it, blocked) })
+        device.clickButton(screen, "1")
+
+        device.assertPinPadFits("Unlock settings", blocked) { screen.window.decorView }
     }
 
     @Test

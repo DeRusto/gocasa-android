@@ -4,14 +4,20 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import io.github.derusto.gocasa.display.setup.dp
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import java.io.File
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
@@ -78,6 +84,48 @@ internal class DeviceTestSupport {
     fun enterAdminPin(activity: Activity, digits: String = "0042") {
         digits.forEach { clickButton(activity, it.toString()) }
         clickButton(activity, "Unlock settings")
+    }
+
+    fun canCheckLandscapePinPadFit(): Boolean {
+        val config = context.resources.configuration
+        return config.screenWidthDp >= 780 && config.screenHeightDp >= 320 && config.fontScale <= 1f
+    }
+
+    fun assertPinPadFits(submitLabel: String, status: String, windowRoot: () -> View?) {
+        val labels = (0..9).map(Int::toString) + listOf("⌫", submitLabel, "Back to display")
+        val clipped = mutableListOf<String>()
+        val undersized = mutableListOf<String>()
+        var canScroll = false
+        instrumentation.runOnMainSync {
+            val root = windowRoot()
+            if (root == null) {
+                clipped += "PIN pad window"
+                return@runOnMainSync
+            }
+            val scroll = find(root) { it is ScrollView }
+            canScroll = scroll?.canScrollVertically(1) == true || scroll?.canScrollVertically(-1) == true
+            val controls = labels.associateWith { label ->
+                find(root) { it is Button && it.text.toString() == label }
+            } + ("Admin chooser" to find(root) { it is Spinner })
+            val messages = listOf("●", status).associateWith { label ->
+                find(root) { it is TextView && it.text.toString() == label }
+            }
+            val minimumTarget = root.context.dp(48)
+            for ((label, view) in controls + messages) {
+                val visible = Rect()
+                if (view == null || !view.getLocalVisibleRect(visible) ||
+                    visible != Rect(0, 0, view.width, view.height)
+                ) {
+                    clipped += label
+                }
+                if (label in controls && view != null && (view.height < minimumTarget || view.width < minimumTarget)) {
+                    undersized += label
+                }
+            }
+        }
+        assertTrue("Missing or clipped PIN pad elements: $clipped", clipped.isEmpty())
+        assertTrue("PIN pad controls smaller than 48 dp: $undersized", undersized.isEmpty())
+        assertFalse("The PIN pad needs vertical scrolling", canScroll)
     }
 
     fun shownText(root: View, text: String) = find(root) { it is TextView && it.isShown && it.text.toString() == text } != null
