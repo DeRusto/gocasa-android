@@ -23,3 +23,5 @@ Device tests clear the Wall preferences: on a configured Echo Show, back them up
 Echo Show 5 touch: the digitizer reaches well into the bezel, so the corner of the lit screen is inset from the touch area's corner. Edge and corner hit zones must extend onto the lit screen far enough for a press on its visible corner.
 
 Echo Show 5 layout: Android system bars leave about 321 dp of height in Display settings, and the End Night screen dialog adds its own insets; check both windows after layout changes.
+
+Installing over the Echo Show's 0.1.0 build needs `adb install -r -d` (add `-t` for a testOnly build). The Member-controls device test assumes morning hours.
