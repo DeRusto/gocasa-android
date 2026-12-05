@@ -6,15 +6,17 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
-import android.util.TypedValue
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
 import android.webkit.WebView
+import android.widget.Button
 import android.widget.TextView
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.DeviceSetup
+import io.github.derusto.gocasa.display.setup.dp
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -71,12 +73,32 @@ class MemberNightDeviceTest {
         bedtimeFromPage(display)
         assertEquals(0f, brightness(display), 0f)
         val dim = clockColor(display)
-        device.screenshot("ga17-night-dim")
+        device.screenshot("ga27-night-dim")
+        val nightClock = device.find(display.window.decorView) {
+            it is TextView && it.text.toString().contains(":")
+        } as TextView
+        assertTrue("Night clock text was unexpectedly short: ${nightClock.text}", nightClock.text.toString().length >= 5)
+        assertTrue("Night clock should fill much of the landscape screen", nightClock.textSize / display.resources.displayMetrics.density >= 100f)
+        assertTrue(
+            "Clock '${nightClock.text}' measures ${nightClock.paint.measureText(nightClock.text.toString())}px " +
+                "at ${nightClock.textSize}px in ${nightClock.width}px",
+            nightClock.paint.measureText(nightClock.text.toString()) <= nightClock.width,
+        )
+        assertTrue(
+            "Night clock view is ${nightClock.width}x${nightClock.height} at ${nightClock.textSize}px; " +
+                "layout=${nightClock.layoutParams.height}, parent=${(nightClock.parent as View).width}x${(nightClock.parent as View).height}",
+            nightClock.height >= nightClock.textSize,
+        )
+        val endButton = device.find(display.window.decorView) {
+            it is Button && it.text.toString() == context.getString(R.string.member_end_night)
+        } as Button
+        val buttonPosition = IntArray(2).also(endButton::getLocationOnScreen)
+        assertTrue("End Night should be inset from the bottom edge", display.window.decorView.height - buttonPosition[1] - endButton.height >= context.dp(20))
 
         tapCenter(display)
         assertTrue(device.waitUntil(3_000) { clockColor(display) != dim })
         assertEquals(0f, brightness(display), 0f)
-        device.screenshot("ga17-night-tapped")
+        device.screenshot("ga27-night-bright")
         assertTrue(device.waitUntil(12_000) { clockColor(display) == dim })
 
         openEndNight(display)
@@ -138,13 +160,38 @@ class MemberNightDeviceTest {
         assertEquals(expected, alarms.nextAlarmClock.triggerTime)
         server.down = true
         assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
+        assertTrue(device.shownText(display.window.decorView, "Tap anywhere to return to your page"))
         assertEquals(1f, brightness(display), 0f)
-        device.screenshot("ga17-wake-offline", expectedBackground = 0xFF226345.toInt())
+        device.screenshot("ga27-wake", expectedBackground = 0xFF226345.toInt())
         tapCenter(display)
         assertTrue(device.waitFor(display) { !device.shownText(it, "Good morning!") })
         assertTrue(device.waitFor(display) { device.shownText(it, "GoCasa disconnected · retrying") })
         device.screenshot("ga17-member-offline")
         assertEquals(MemberScreen.DAY, settings.resolveMemberNight(Instant.now()).screen)
+    }
+
+    @Test
+    fun sunrisePlaysOnceWithAlarmAndTapAnywhereStillDismissesIt() {
+        val wake = nextMinuteSoon()
+        val night = MemberSchedule(bedtime = wake.minusHours(10), wakeTime = wake, alarm = true)
+        scheduleBoth(night)
+        val display = launchWithMemberPage()
+        assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
+        val recording = Thread { device.shell("screenrecord --time-limit 90 /sdcard/ga27-sunrise.mp4") }
+        val recordingStarted = SystemClock.elapsedRealtime()
+        recording.start()
+        assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
+        val wakeAtSecond = (SystemClock.elapsedRealtime() - recordingStarted) / 1_000f
+        Log.i("GA27Sunrise", "Wake appeared at ${wakeAtSecond}s in the device recording")
+        val awake = checkNotNull(device.waitForResumed(WallActivity::class.java))
+        assertTrue(device.waitFor(awake) { device.shownText(it, "Tap anywhere to stop alarm") })
+
+        Thread.sleep(3_500)
+        device.screenshot("ga27-alarm", expectedBackground = 0xFF226345.toInt())
+        tapCenter(awake)
+        assertTrue(device.waitFor(awake) { !device.shownText(it, "Good morning!") })
+        recording.join(95_000)
+        assertTrue("Sunrise screen recording should finish", !recording.isAlive)
     }
 
     @Test
@@ -294,8 +341,7 @@ class MemberNightDeviceTest {
     private fun clockColor(activity: Activity): Int {
         var result = CLOCK_COLOR_MISSING
         device.instrumentation.runOnMainSync {
-            val size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 44f, activity.resources.displayMetrics)
-            val clock = device.find(activity.window.decorView) { it is TextView && it.textSize == size } as TextView?
+            val clock = device.find(activity.window.decorView) { it is TextView && it.text.toString().contains(":") } as TextView?
             if (clock != null) result = clock.currentTextColor
         }
         assertNotEquals(CLOCK_COLOR_MISSING, result)
