@@ -376,7 +376,7 @@ internal class MemberNightDisplay(
             val radius = diameter / 2f
             val centerY = horizonY + radius * (1.62f - 3.32f * rise)
             val elapsed = SystemClock.uptimeMillis() - shimmerStartMs
-            rayPath.reset()
+            rayPath.rewind()
             val step = 360f / RAY_COUNT
             for (ray in 0 until RAY_COUNT) {
                 val angle = ray * step
@@ -444,6 +444,15 @@ internal class MemberNightDisplay(
                 repeatCount = ValueAnimator.INFINITE
                 interpolator = LinearInterpolator()
                 addUpdateListener { invalidate() }
+                addListener(object : AnimatorListenerAdapter() {
+                    // Android ends repeating animators when the duration scale drops to 0 mid-run.
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (shimmerAnimator === animation) {
+                            shimmerAnimator = null
+                            invalidate()
+                        }
+                    }
+                })
                 start()
             }
         }

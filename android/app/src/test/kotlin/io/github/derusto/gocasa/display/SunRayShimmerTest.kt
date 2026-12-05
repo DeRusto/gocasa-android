@@ -22,15 +22,23 @@ class SunRayShimmerTest {
 
     @Test
     fun tipOffset_raysAreOutOfStep() {
-        val offsets = (0 until 12).map { SunRayShimmer.tipOffset(it, 1_000L) }
+        val offsets = (0 until 12).map { SunRayShimmer.tipOffset(it, 5_000L) }
         assertTrue(offsets.toSet().size > 8)
-        assertNotEquals(SunRayShimmer.tipOffset(0, 0), SunRayShimmer.tipOffset(1, 0))
+        assertNotEquals(SunRayShimmer.tipOffset(0, 5_000L), SunRayShimmer.tipOffset(1, 5_000L))
     }
 
     @Test
     fun tipOffset_repeatsAfterOnePeriod() {
         val period = SunRayShimmer.periodMs(0)
-        val a = SunRayShimmer.tipOffset(0, 0)
-        assertEquals(a, SunRayShimmer.tipOffset(0, period.toLong()), 0.002f)
+        val a = SunRayShimmer.tipOffset(0, 10_000L)
+        assertEquals(a, SunRayShimmer.tipOffset(0, 10_000L + period.toLong()), 0.002f)
+    }
+
+    @Test
+    fun tipOffset_startsAtZeroAndEasesInToFullAmplitude() {
+        for (ray in 0 until 12) assertEquals(0f, SunRayShimmer.tipOffset(ray, 0L), 0f)
+        assertEquals(0f, SunRayShimmer.ramp(0L), 0f)
+        assertTrue(SunRayShimmer.ramp(1_000L) in 0.4f..0.6f)
+        assertEquals(1f, SunRayShimmer.ramp(60_000L), 0f)
     }
 }

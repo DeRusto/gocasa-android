@@ -163,6 +163,7 @@ class MemberNightDeviceTest {
 
     @Test
     fun savedBedtimeStartsNightAndEditedSilentWakeWorksOffline() {
+        device.shell("settings put global animator_duration_scale 1")
         val display = launchWithMemberPage()
         val bedtime = nextMinuteSoon()
         val daytime = settings.memberSettings.weekday
