@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -21,6 +22,8 @@ import io.github.derusto.gocasa.display.server.HealthCheck
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.server.ServerAddress
 import io.github.derusto.gocasa.display.server.ServerDiscovery
+import io.github.derusto.gocasa.display.setup.TOUCH_TARGET_DP
+import io.github.derusto.gocasa.display.setup.displayName
 import java.util.concurrent.Executors
 
 /** Picks the GoCasa server: the ones Server discovery finds, or an address typed in. */
@@ -52,7 +55,7 @@ class ServerPickerActivity : Activity() {
 
     private fun content() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        val pad = dp(32)
+        val pad = dp(PAGE_PADDING_DP)
         setPadding(pad, pad, pad, pad)
         addView(TextView(context).apply {
             text = getString(R.string.picker_title)
@@ -64,12 +67,12 @@ class ServerPickerActivity : Activity() {
             searching = ProgressBar(context).also { addView(it, dp(24), dp(24)) }
             status = TextView(context).apply {
                 textSize = 18f
-                setPadding(dp(12), 0, 0, 0)
             }.also(::addView)
         })
         serverList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also(::addView)
         addView(Button(context).apply {
             text = getString(R.string.picker_enter_address)
+            minHeight = dp(TOUCH_TARGET_DP)
             setOnClickListener { showAddressEntry() }
         }, wrap().apply { topMargin = dp(24) })
         addressField = EditText(context).apply {
@@ -82,6 +85,7 @@ class ServerPickerActivity : Activity() {
         }.also(::addView)
         checkButton = Button(context).apply {
             text = getString(R.string.picker_check_address)
+            minHeight = dp(TOUCH_TARGET_DP)
             visibility = View.GONE
             setOnClickListener { checkAddress() }
         }.also { addView(it, wrap()) }
@@ -106,6 +110,8 @@ class ServerPickerActivity : Activity() {
 
     private fun showServers(servers: List<FoundServer>) {
         searching.visibility = if (servers.isEmpty()) View.VISIBLE else View.GONE
+        // The status text lines up with the title when the spinner is gone.
+        status.setPadding(if (servers.isEmpty()) dp(12) else 0, 0, 0, 0)
         status.text = getString(
             when (servers.size) {
                 0 -> R.string.picker_looking
@@ -117,29 +123,46 @@ class ServerPickerActivity : Activity() {
         servers.forEach { serverList.addView(serverRow(it)) }
     }
 
+    /** One card per server: its name, its address and Connect side by side, so they read as one row. */
     private fun serverRow(server: FoundServer) = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(12), 0, dp(12))
+        setPadding(dp(16), dp(8), dp(12), dp(8))
+        background = GradientDrawable().apply {
+            setColor(CARD_COLOR)
+            cornerRadius = dp(8).toFloat()
+        }
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(context).apply {
                 text = server.name
                 textSize = 20f
             })
-            addView(TextView(context).apply { text = server.url })
+            addView(TextView(context).apply {
+                text = server.url
+                textSize = 16f
+                setTextColor(SECONDARY_TEXT_COLOR)
+            })
             if (server.tooOld) {
                 addView(TextView(context).apply {
-                    text = getString(R.string.picker_too_old)
+                    text = getString(R.string.picker_too_old, getString(settings.displayMode.displayName))
                     setTextColor(0xFFFFB74D.toInt())
                 })
             }
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(Button(context).apply {
             text = getString(R.string.picker_connect)
+            minHeight = dp(TOUCH_TARGET_DP)
+            minWidth = dp(120)
             contentDescription = "${getString(R.string.picker_connect)} ${server.name}"
             setOnClickListener { connect(SavedServer(server.name, server.url)) }
         })
+        layoutParams = LinearLayout.LayoutParams(cardWidth(), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        }
     }
+
+    /** As wide as the screen allows up to [CARD_MAX_WIDTH_DP], so Connect stays near the name on wide screens. */
+    private fun cardWidth() = minOf(resources.displayMetrics.widthPixels - 2 * dp(PAGE_PADDING_DP), dp(CARD_MAX_WIDTH_DP))
 
     private fun showAddressEntry() {
         addressField.visibility = View.VISIBLE
@@ -186,4 +209,11 @@ class ServerPickerActivity : Activity() {
     )
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private companion object {
+        const val PAGE_PADDING_DP = 32
+        const val CARD_MAX_WIDTH_DP = 640
+        const val CARD_COLOR = 0x26FFFFFF
+        const val SECONDARY_TEXT_COLOR = 0xFFBDBDBD.toInt()
+    }
 }

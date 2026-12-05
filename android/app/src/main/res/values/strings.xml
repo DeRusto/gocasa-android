@@ -5,7 +5,7 @@
     <string name="picker_found_one">GoCasa is on this network.</string>
     <string name="picker_found_several">Pick your GoCasa server.</string>
     <string name="picker_connect">Connect</string>
-    <string name="picker_too_old">GoCasa too old. Update GoCasa so the Wall display works fully.</string>
+    <string name="picker_too_old">GoCasa too old. Update GoCasa so the %1$s works fully.</string>
     <string name="picker_enter_address">Enter address</string>
     <string name="picker_address_hint">192.168.1.20 or gocasa.local:8080</string>
     <string name="picker_check_address">Check and connect</string>
@@ -19,7 +19,7 @@
     <string name="unreachable_pick_again">Pick again</string>
     <!-- First-run setup -->
     <string name="setup_welcome_title">Welcome to GoCasa Display</string>
-    <string name="setup_welcome_body">This turns the device into a Wall display for GoCasa. First connect to your GoCasa server, then allow what the Wall display needs. Each optional step says what you lose if you skip it.</string>
+    <string name="setup_welcome_body">Connect to your GoCasa server, then allow what the %1$s needs. Each optional step says what you lose if you skip it.</string>
     <string name="setup_start">Start</string>
     <string name="setup_server_title">Connect to GoCasa</string>
     <string name="setup_server_body">Find your GoCasa server on this network, or type its address.</string>
@@ -27,26 +27,26 @@
     <string name="setup_server_action">Pick a server</string>
     <string name="setup_server_done">Connected to %1$s.</string>
     <string name="setup_home_title">Make it the Home app</string>
-    <string name="setup_home_body">As the Home app, the Wall display opens when the device starts and comes back after anything else is opened.</string>
-    <string name="setup_home_loss">Required: without it the Wall display doesn\'t open on start-up, and Camera wake can\'t wake the screen.</string>
+    <string name="setup_home_body">As the Home app, the %1$s opens when the device starts and comes back after anything else is opened.</string>
+    <string name="setup_home_loss">Required: without it the %1$s doesn\'t open on start-up, and Camera wake can\'t wake the screen.</string>
     <string name="setup_home_action">Set as Home app</string>
     <string name="setup_home_done">GoCasa Display is the Home app.</string>
     <string name="setup_admin_title">Turn the screen really off</string>
     <string name="setup_admin_body">During Night mode\'s black screen, the Display app turns the screen off. Android calls this device admin; it is only used to lock the screen.</string>
-    <string name="setup_admin_loss">If you skip it: the black screen is drawn over the Wall and the backlight stays on.</string>
+    <string name="setup_admin_loss">If you skip it: the black screen is drawn over the %1$s and the backlight stays on.</string>
     <string name="setup_admin_action">Allow screen off</string>
     <string name="setup_admin_done">The Display app can turn the screen off.</string>
     <string name="admin_explanation">Lets GoCasa Display turn the screen off during Night mode\'s black screen.</string>
     <string name="setup_camera_title">Camera wake</string>
-    <string name="setup_camera_body">With Camera wake on in GoCasa, the camera stays on and the Wall display wakes when it sees motion. Nothing is recorded, and no frames leave this device. In a dark room, switching on a light is what wakes it.</string>
+    <string name="setup_camera_body">With Camera wake on in GoCasa, the camera stays on and the %1$s wakes when it sees motion. Nothing is recorded, and no frames leave this device. In a dark room, switching on a light is what wakes it.</string>
     <string name="setup_camera_loss">If you skip it: no Camera wake.</string>
     <string name="setup_camera_action">Allow camera</string>
     <string name="setup_camera_done">The camera is allowed.</string>
     <string name="setup_lock_title">Screen lock</string>
-    <string name="setup_lock_body">A screen lock is set. Set screen lock to None, so a wake goes straight to the Wall display.</string>
-    <string name="setup_lock_loss">If you leave it: a wake shows the lock screen instead of the Wall display.</string>
+    <string name="setup_lock_body">A screen lock is set. Set screen lock to None, so a wake goes straight to the %1$s.</string>
+    <string name="setup_lock_loss">If you leave it: a wake shows the lock screen instead of the %1$s.</string>
     <string name="setup_lock_action">Open security settings</string>
-    <string name="setup_lock_done">Screen lock is None. A wake goes straight to the Wall display.</string>
+    <string name="setup_lock_done">Screen lock is None. A wake goes straight to the %1$s.</string>
     <string name="setup_done_title">All set</string>
     <string name="setup_done_body">Your display is ready. %1$s</string>
     <string name="setup_open_wall">Open the Wall display</string>
@@ -157,5 +157,5 @@
     <string name="update_no_installer">This device has no app installer to open the update.</string>
     <string name="update_install_apps_needed">To update, allow GoCasa Display to \"Install unknown apps\", then tap Update again.</string>
     <string name="update_badge">Display app update</string>
-    <string name="settings_close">Back to the Wall display</string>
+    <string name="settings_close">Back to the %1$s</string>
 </resources>
