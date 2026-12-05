@@ -42,12 +42,12 @@ internal class UpdateBadge(private val activity: Activity) {
         shown(false)
     }
 
-    /** Where the badge sits in the Wall's layout: the bottom-right corner. */
+    /** The page header leaves open space here, above its controls and content. */
     val layoutParams = FrameLayout.LayoutParams(
         FrameLayout.LayoutParams.WRAP_CONTENT,
         FrameLayout.LayoutParams.WRAP_CONTENT,
-        Gravity.BOTTOM or Gravity.END,
-    ).apply { setMargins(0, 0, activity.dp(16), activity.dp(16)) }
+        Gravity.TOP or Gravity.END,
+    ).apply { setMargins(0, activity.dp(24), activity.dp(32), 0) }
 
     init {
         UpdateChecks.addListener(onCheck)

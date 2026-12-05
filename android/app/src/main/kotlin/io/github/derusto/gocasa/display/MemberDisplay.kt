@@ -1,6 +1,7 @@
 package io.github.derusto.gocasa.display
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -17,6 +18,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import io.github.derusto.gocasa.display.server.GoCasaApi
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.button
@@ -59,8 +61,9 @@ internal class MemberDisplay(
         if (memberId == null) R.string.member_none_selected else R.string.member_loading_page,
         if (memberId == null) R.string.member_choose else null,
         openSettings,
+        showProgress = memberId != null,
     )
-    private val unavailable = message(R.string.member_unavailable, R.string.member_choose_another, openSettings).apply {
+    private val unavailable = message(R.string.member_unavailable, R.string.member_choose_another, openSettings, maxTextWidthDp = 520).apply {
         visibility = View.GONE
     }
     val view = FrameLayout(activity).apply {
@@ -92,12 +95,27 @@ internal class MemberDisplay(
         removeWebView()
     }
 
-    private fun message(copy: Int, action: Int?, openSettings: () -> Unit) = LinearLayout(activity).apply {
+    private fun message(
+        copy: Int,
+        action: Int?,
+        openSettings: () -> Unit,
+        showProgress: Boolean = false,
+        maxTextWidthDp: Int? = null,
+    ) = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         setBackgroundColor(Color.BLACK)
         setPadding(activity.dp(24), activity.dp(24), activity.dp(24), activity.dp(24))
-        text(size = 24f, color = Color.WHITE, value = activity.getString(copy)).gravity = Gravity.CENTER
+        if (showProgress) addView(ProgressBar(activity).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(0xFF80CBC4.toInt())
+        }, LinearLayout.LayoutParams(activity.dp(48), activity.dp(48)).apply {
+            bottomMargin = activity.dp(16)
+        })
+        text(size = 24f, color = Color.WHITE, value = activity.getString(copy)).apply {
+            gravity = Gravity.CENTER
+            maxTextWidthDp?.let { maxWidth = activity.dp(it) }
+        }
         if (action != null) button(action, onClick = openSettings)
     }
 

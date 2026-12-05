@@ -15,8 +15,8 @@
     <string name="picker_not_gocasa">%1$s answered, but it isn\'t GoCasa.</string>
     <string name="picker_redirected">%1$s sends GoCasa somewhere else. Type its full address, such as https://casa.example.com.</string>
     <string name="unreachable_title">Can\'t reach GoCasa</string>
-    <string name="unreachable_retrying">Trying %1$s again…</string>
-    <string name="unreachable_pick_again">Pick again</string>
+    <string name="unreachable_retrying">Trying to reconnect to GoCasa…</string>
+    <string name="unreachable_pick_again">Change server</string>
     <!-- First-run setup -->
     <string name="setup_welcome_title">Welcome to GoCasa Display</string>
     <string name="setup_welcome_body">Connect to your GoCasa server, then allow what the %1$s needs. Each optional step says what you lose if you skip it.</string>
@@ -106,8 +106,8 @@
     <string name="member_loading_page">Loading Member page…</string>
     <string name="member_list_empty">GoCasa has no active Members to choose from.</string>
     <string name="member_list_unavailable">Couldn\'t load Members from GoCasa.</string>
-    <string name="member_unavailable">This Member page isn\'t available. Ask an Admin to choose another Member.</string>
-    <string name="member_retrying_banner">Can\'t reach GoCasa, retrying</string>
+    <string name="member_unavailable">This Member page isn\'t available. Ask an Admin to choose another Member. An Admin PIN is required.</string>
+    <string name="member_retrying_banner">GoCasa disconnected · retrying</string>
     <string name="settings_back_to_display">Back to display</string>
     <string name="display_mode_apply">Apply mode</string>
     <string name="settings_title">Display settings</string>

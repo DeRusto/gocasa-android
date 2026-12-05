@@ -55,6 +55,8 @@ internal class ServerRecovery(
         }, centered())
         retrying = TextView(activity).apply {
             setTextColor(Color.LTGRAY)
+            textSize = 22f
+            gravity = Gravity.CENTER
             val dp = activity.resources.displayMetrics.density
             setPadding(0, (12 * dp).toInt(), 0, (24 * dp).toInt())
         }.also { addView(it, centered()) }
@@ -67,16 +69,22 @@ internal class ServerRecovery(
     val memberBanner: View? = hasMemberPage?.let {
         LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(activity.dp(16), 0, activity.dp(8), 0)
-            setBackgroundColor(0xFF242424.toInt())
+            setPadding(activity.dp(12), 0, activity.dp(8), 0)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF242424.toInt())
+                cornerRadius = activity.dp(8).toFloat()
+            }
             visibility = View.GONE
             addView(TextView(activity).apply {
                 setText(R.string.member_retrying_banner)
                 setTextColor(Color.WHITE)
+                textSize = 16f
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             })
             addView(Button(activity).apply {
                 setText(R.string.unreachable_pick_again)
+                textSize = 16f
+                minHeight = activity.dp(48)
                 setOnClickListener { onPickAgain() }
             })
         }
@@ -155,7 +163,7 @@ internal class ServerRecovery(
 
     private fun showCantReach() {
         val saved = settings.savedServer ?: return
-        retrying.text = activity.getString(R.string.unreachable_retrying, saved.name ?: saved.url)
+        retrying.setText(R.string.unreachable_retrying)
         val keepPage = hasMemberPage?.invoke() == true
         cantReachScreen.visibility = if (keepPage) View.GONE else View.VISIBLE
         memberBanner?.visibility = if (keepPage) View.VISIBLE else View.GONE
