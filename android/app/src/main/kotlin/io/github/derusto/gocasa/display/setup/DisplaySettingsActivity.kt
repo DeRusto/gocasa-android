@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -103,6 +104,9 @@ class DisplaySettingsActivity : Activity() {
         val selectedId = if (current == DisplayMode.WALL) wall.id else member.id
         group.check(selectedId)
         addView(group)
+        val holdHint = text(size = 16f, value = getString(current.settingsHoldHint)).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
         val apply = button(R.string.display_mode_apply) {
             if (settings.savedServer?.url != serverUrl) {
                 recreate()
@@ -115,6 +119,8 @@ class DisplaySettingsActivity : Activity() {
         }
         apply.isEnabled = false
         group.setOnCheckedChangeListener { _, checked ->
+            val selected = if (checked == member.id) DisplayMode.MEMBER else DisplayMode.WALL
+            holdHint.setText(selected.settingsHoldHint)
             apply.isEnabled = checked != selectedId
         }
     }

@@ -28,6 +28,8 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String? 
     /** Script the page runs on load, such as a Bridge `state`. */
     @Volatile var pageScript = ""
     @Volatile var memberPageDown = false
+    @Volatile var memberPageResponseGate: CountDownLatch? = null
+    val memberPageRequested = CountDownLatch(1)
     private val failedMemberRequests = AtomicInteger()
     val memberPageFailures get() = failedMemberRequests.get()
     @Volatile var miaAvailable = true
@@ -75,6 +77,10 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String? 
                     val isMembers = requestLine.startsWith("GET /api/v1/members ")
                     val isPin = requestLine.startsWith("POST /api/v1/pin ")
                     val memberId = Regex("""GET /members/(\d+) """).find(requestLine)?.groupValues?.get(1)
+                    if (memberId != null) {
+                        memberPageRequested.countDown()
+                        memberPageResponseGate?.await()
+                    }
                     val unavailable = memberId == "3" && !miaAvailable
                     val noResponse = down || memberId != null && memberPageDown
                     val status = when {

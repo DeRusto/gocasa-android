@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import io.github.derusto.gocasa.display.DisplayMode
 
 /** Opens Display settings after a hold on an eligible corner. Touches still reach the page. */
@@ -13,7 +14,14 @@ internal class CornerGesture(
     mode: DisplayMode,
     onHeld: () -> Unit,
 ) {
-    private val hold = CornerHold(cornerSizePx, mode)
+    private val hold = CornerHold(
+        cornerSize = when (mode) {
+            DisplayMode.WALL -> cornerSizePx
+            // A finger near the Member corner can register just past its nominal edge.
+            DisplayMode.MEMBER -> cornerSizePx + ViewConfiguration.get(screen.context).scaledTouchSlop
+        },
+        mode = mode,
+    )
     val isHolding: Boolean get() = hold.isHolding
     private val main = Handler(Looper.getMainLooper())
     private val fire = Runnable { onHeld() }

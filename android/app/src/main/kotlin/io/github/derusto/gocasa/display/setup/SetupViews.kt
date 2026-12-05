@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.R
 
 /** The words of one setup step, shared by First-run setup and Display settings. */
@@ -36,6 +37,12 @@ internal val SetupStep.copy: StepCopy
 
 internal const val WARNING_COLOR = 0xFFFFB74D.toInt()
 internal const val OK_COLOR = 0xFF81C784.toInt()
+
+internal val DisplayMode.settingsHoldHint: Int
+    get() = when (this) {
+        DisplayMode.WALL -> R.string.settings_hold_wall
+        DisplayMode.MEMBER -> R.string.settings_hold_member
+    }
 
 internal fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
