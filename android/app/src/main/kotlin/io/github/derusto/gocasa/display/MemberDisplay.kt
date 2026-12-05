@@ -66,14 +66,19 @@ internal class MemberDisplay(
     private val unavailable = message(R.string.member_unavailable, R.string.member_choose_another, openSettings, maxTextWidthDp = 520).apply {
         visibility = View.GONE
     }
-    val view = FrameLayout(activity).apply {
+    private val page = FrameLayout(activity).apply {
         setBackgroundColor(Color.BLACK)
         addView(loading, FrameLayout.LayoutParams(-1, -1))
         addView(snapshot, FrameLayout.LayoutParams(-1, -1))
         addView(unavailable, FrameLayout.LayoutParams(-1, -1))
         addView(recovery.cantReachScreen, FrameLayout.LayoutParams(-1, -1))
-        addView(recovery.memberBanner, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = activity.dp(12)
+    }
+    val view = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(Color.BLACK)
+        addView(page, LinearLayout.LayoutParams(-1, 0, 1f))
+        addView(recovery.memberBanner, LinearLayout.LayoutParams(-2, -2).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
         })
     }
 
@@ -162,7 +167,7 @@ internal class MemberDisplay(
                     if (active && committed && webView === page && Uri.parse(page.url.orEmpty()).path == Uri.parse(reached.url).path + "members/" + id) onBedtime()
                 })
             }
-            view.addView(this, 0, FrameLayout.LayoutParams(-1, -1))
+            page.addView(this, 0, FrameLayout.LayoutParams(-1, -1))
             webView = this
         }
         // GoCasa supplies the page, and recognizes the APK by the Bridge.
@@ -181,7 +186,7 @@ internal class MemberDisplay(
     private fun removeWebView() {
         committed = false
         webView?.let {
-            view.removeView(it)
+            page.removeView(it)
             it.destroy()
         }
         webView = null

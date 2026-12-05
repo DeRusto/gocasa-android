@@ -25,6 +25,7 @@ internal class UpdateBadge(private val activity: Activity) {
         setText(R.string.update_badge)
         setTextColor(Color.WHITE)
         textSize = 13f
+        minHeight = activity.dp(48)
         val padX = activity.dp(12)
         val padY = activity.dp(8)
         setPadding(padX, padY, padX, padY)
@@ -42,12 +43,12 @@ internal class UpdateBadge(private val activity: Activity) {
         shown(false)
     }
 
-    /** The page header leaves open space here, above its controls and content. */
+    /** Centered in the page header's open space, between its title and controls. */
     val layoutParams = FrameLayout.LayoutParams(
         FrameLayout.LayoutParams.WRAP_CONTENT,
         FrameLayout.LayoutParams.WRAP_CONTENT,
-        Gravity.TOP or Gravity.END,
-    ).apply { setMargins(0, activity.dp(24), activity.dp(32), 0) }
+        Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+    ).apply { setMargins(0, activity.dp(24), 0, 0) }
 
     init {
         UpdateChecks.addListener(onCheck)
