@@ -1,6 +1,7 @@
 package io.github.derusto.gocasa.display
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -17,6 +18,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import io.github.derusto.gocasa.display.server.GoCasaApi
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.button
@@ -59,18 +61,24 @@ internal class MemberDisplay(
         if (memberId == null) R.string.member_none_selected else R.string.member_loading_page,
         if (memberId == null) R.string.member_choose else null,
         openSettings,
+        showProgress = memberId != null,
     )
-    private val unavailable = message(R.string.member_unavailable, R.string.member_choose_another, openSettings).apply {
+    private val unavailable = message(R.string.member_unavailable, R.string.member_choose_another, openSettings, maxTextWidthDp = 520).apply {
         visibility = View.GONE
     }
-    val view = FrameLayout(activity).apply {
+    private val page = FrameLayout(activity).apply {
         setBackgroundColor(Color.BLACK)
         addView(loading, FrameLayout.LayoutParams(-1, -1))
         addView(snapshot, FrameLayout.LayoutParams(-1, -1))
         addView(unavailable, FrameLayout.LayoutParams(-1, -1))
         addView(recovery.cantReachScreen, FrameLayout.LayoutParams(-1, -1))
-        addView(recovery.memberBanner, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = activity.dp(12)
+    }
+    val view = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(Color.BLACK)
+        addView(page, LinearLayout.LayoutParams(-1, 0, 1f))
+        addView(recovery.memberBanner, LinearLayout.LayoutParams(-2, -2).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
         })
     }
 
@@ -92,12 +100,32 @@ internal class MemberDisplay(
         removeWebView()
     }
 
-    private fun message(copy: Int, action: Int?, openSettings: () -> Unit) = LinearLayout(activity).apply {
+    private fun message(
+        copy: Int,
+        action: Int?,
+        openSettings: () -> Unit,
+        showProgress: Boolean = false,
+        maxTextWidthDp: Int? = null,
+    ) = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         setBackgroundColor(Color.BLACK)
         setPadding(activity.dp(24), activity.dp(24), activity.dp(24), activity.dp(24))
-        text(size = 24f, color = Color.WHITE, value = activity.getString(copy)).gravity = Gravity.CENTER
+        if (showProgress) addView(ProgressBar(activity).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(0xFF80CBC4.toInt())
+        }, LinearLayout.LayoutParams(activity.dp(48), activity.dp(48)).apply {
+            bottomMargin = activity.dp(16)
+        })
+        val textParams = maxTextWidthDp?.let {
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        }
+        text(size = 24f, color = Color.WHITE, value = activity.getString(copy), params = textParams).apply {
+            gravity = Gravity.CENTER
+            maxTextWidthDp?.let { maxWidth = activity.dp(it) }
+        }
         if (action != null) button(action, onClick = openSettings)
     }
 
@@ -144,7 +172,7 @@ internal class MemberDisplay(
                     if (active && committed && webView === page && Uri.parse(page.url.orEmpty()).path == Uri.parse(reached.url).path + "members/" + id) onBedtime()
                 })
             }
-            view.addView(this, 0, FrameLayout.LayoutParams(-1, -1))
+            page.addView(this, 0, FrameLayout.LayoutParams(-1, -1))
             webView = this
         }
         // GoCasa supplies the page, and recognizes the APK by the Bridge.
@@ -163,7 +191,7 @@ internal class MemberDisplay(
     private fun removeWebView() {
         committed = false
         webView?.let {
-            view.removeView(it)
+            page.removeView(it)
             it.destroy()
         }
         webView = null
