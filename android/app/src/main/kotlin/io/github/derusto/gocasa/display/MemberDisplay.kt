@@ -117,7 +117,12 @@ internal class MemberDisplay(
         }, LinearLayout.LayoutParams(activity.dp(48), activity.dp(48)).apply {
             bottomMargin = activity.dp(16)
         })
-        text(size = 24f, color = Color.WHITE, value = activity.getString(copy)).apply {
+        val textParams = maxTextWidthDp?.let {
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        }
+        text(size = 24f, color = Color.WHITE, value = activity.getString(copy), params = textParams).apply {
             gravity = Gravity.CENTER
             maxTextWidthDp?.let { maxWidth = activity.dp(it) }
         }

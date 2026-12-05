@@ -21,6 +21,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import io.github.derusto.gocasa.display.camerawake.CameraWakeAction
 import io.github.derusto.gocasa.display.camerawake.CameraWakeService
 import io.github.derusto.gocasa.display.camerawake.cameraWakeAction
@@ -29,6 +30,7 @@ import io.github.derusto.gocasa.display.setup.CornerGesture
 import io.github.derusto.gocasa.display.setup.DeviceSetup
 import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
 import io.github.derusto.gocasa.display.setup.SetupActivity
+import io.github.derusto.gocasa.display.setup.dp
 import io.github.derusto.gocasa.display.setup.screenOnLaunch
 import io.github.derusto.gocasa.display.setup.shouldPromptForCamera
 import io.github.derusto.gocasa.display.update.UpdateBadge
@@ -96,11 +98,14 @@ class WallActivity : Activity() {
         }
         recovery = ServerRecovery(this, settings, ::load, ::pickServer)
         updateBadge = UpdateBadge(this)
-        showDisplay(FrameLayout(this).apply {
-            addView(webView, FrameLayout.LayoutParams(-1, -1))
-            addView(recovery.cantReachScreen, FrameLayout.LayoutParams(-1, -1))
-            addView(updateBadge.view, updateBadge.layoutParams)
-            addView(blackOverlay, FrameLayout.LayoutParams(-1, -1))
+        showDisplay(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(updateBadge.host, LinearLayout.LayoutParams(-1, dp(72)))
+            addView(FrameLayout(this@WallActivity).apply {
+                addView(webView, FrameLayout.LayoutParams(-1, -1))
+                addView(recovery.cantReachScreen, FrameLayout.LayoutParams(-1, -1))
+                addView(blackOverlay, FrameLayout.LayoutParams(-1, -1))
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
         })
 
         registerReceiver(screenOn, IntentFilter(Intent.ACTION_SCREEN_ON))

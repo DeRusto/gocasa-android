@@ -75,7 +75,7 @@ class ServerDiscoveryDeviceTest {
     fun wallShowsCantReachWhenTheNameDoesNotResolve() {
         settings.savedServer = SavedServer("GoCasa Gone", "http://127.0.0.1:${unusedPort()}/")
         val wall = launch(WallActivity::class.java)
-        assertTrue(waitFor(wall, 30_000) { shownText(it, "Can't reach GoCasa") && shownText(it, "Trying GoCasa Gone again…") })
+        assertTrue(waitFor(wall, 30_000) { shownText(it, "Can't reach GoCasa") && shownText(it, "Trying to reconnect to GoCasa…") })
         screenshot("wall-cant-reach")
     }
 

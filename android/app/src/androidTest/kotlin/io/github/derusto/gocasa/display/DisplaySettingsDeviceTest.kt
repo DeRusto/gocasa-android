@@ -314,8 +314,8 @@ class DisplaySettingsDeviceTest {
 
         server.down = true
         assertTrue("recovery appears without leaving the Member display",
-            device.waitFor(member) { device.shownText(it, "Pick again") })
-        assertTrue(device.waitFor(member) { device.shownText(it, "Can't reach GoCasa, retrying") })
+            device.waitFor(member) { device.shownText(it, "Change server") })
+        assertTrue(device.waitFor(member) { device.shownText(it, "GoCasa disconnected · retrying") })
         assertMemberPage(member, 3)
         device.screenshot("member-server-recovery")
         val pin = openWithCornerHold(member = true)
@@ -324,12 +324,12 @@ class DisplaySettingsDeviceTest {
         device.clickButton(pin, "Back to display")
         assertTrue(device.waitUntil(5_000) { pin.isDestroyed && device.resumed() === member })
         server.down = false
-        assertTrue(device.waitFor(member) { !device.shownText(it, "Pick again") })
+        assertTrue(device.waitFor(member) { !device.shownText(it, "Change server") })
         assertMemberPage(member, 3)
 
         server.down = true
-        assertTrue(device.waitFor(member) { device.shownText(it, "Pick again") })
-        device.clickButton(member, "Pick again")
+        assertTrue(device.waitFor(member) { device.shownText(it, "Change server") })
+        device.clickButton(member, "Change server")
         assertTrue(device.waitForResumed(ServerPickerActivity::class.java, 5_000) != null)
         assertEquals(0, server.pinChecks)
     }
@@ -344,14 +344,14 @@ class DisplaySettingsDeviceTest {
             val web = device.find(member.window.decorView) { it is WebView && it.isShown } as WebView
             web.reload()
         }
-        assertTrue(device.waitFor(member) { device.shownText(it, "Can't reach GoCasa, retrying") })
+        assertTrue(device.waitFor(member) { device.shownText(it, "GoCasa disconnected · retrying") })
         assertTrue(device.waitUntil(15_000) { server.memberPageFailures >= 2 })
-        assertTrue(device.waitFor(member) { device.shownText(it, "Can't reach GoCasa, retrying") })
-        assertTrue(device.waitFor(member) { device.shownText(it, "Pick again") })
+        assertTrue(device.waitFor(member) { device.shownText(it, "GoCasa disconnected · retrying") })
+        assertTrue(device.waitFor(member) { device.shownText(it, "Change server") })
 
         server.memberPageDown = false
         assertMemberPage(member, 3)
-        assertFalse(device.waitFor(member, 0) { device.shownText(it, "Pick again") })
+        assertFalse(device.waitFor(member, 0) { device.shownText(it, "Change server") })
     }
 
     @Test
@@ -361,7 +361,7 @@ class DisplaySettingsDeviceTest {
         assertMemberPage(member, 3)
         server.miaAvailable = false
         assertTrue(device.waitFor(member) {
-            device.shownText(it, "This Member page isn't available. Ask an Admin to choose another Member.")
+            device.shownText(it, "This Member page isn't available. Ask an Admin to choose another Member. An Admin PIN is required.")
         })
         device.screenshot("member-unavailable")
         val pin = openWithCornerHold(member = true)

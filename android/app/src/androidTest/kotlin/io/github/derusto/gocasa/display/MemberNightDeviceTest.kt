@@ -142,7 +142,7 @@ class MemberNightDeviceTest {
         device.screenshot("ga17-wake-offline", expectedBackground = 0xFF226345.toInt())
         tapCenter(display)
         assertTrue(device.waitFor(display) { !device.shownText(it, "Good morning!") })
-        assertTrue(device.waitFor(display) { device.shownText(it, "Can't reach GoCasa, retrying") })
+        assertTrue(device.waitFor(display) { device.shownText(it, "GoCasa disconnected · retrying") })
         device.screenshot("ga17-member-offline")
         assertEquals(MemberScreen.DAY, settings.resolveMemberNight(Instant.now()).screen)
     }
