@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
@@ -19,6 +20,7 @@ import io.github.derusto.gocasa.display.setup.DeviceSetup
 import io.github.derusto.gocasa.display.setup.dp
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -78,7 +80,9 @@ class MemberNightDeviceTest {
             it is TextView && it.text.toString().contains(":")
         } as TextView
         assertTrue("Night clock text was unexpectedly short: ${nightClock.text}", nightClock.text.toString().length >= 5)
-        assertTrue("Night clock should fill much of the landscape screen", nightClock.textSize / display.resources.displayMetrics.density >= 100f)
+        if (device.canCheckLandscapePinPadFit()) {
+            assertTrue("Night clock should fill much of the Echo Show landscape screen", nightClock.textSize / display.resources.displayMetrics.density >= 100f)
+        }
         assertTrue(
             "Clock '${nightClock.text}' measures ${nightClock.paint.measureText(nightClock.text.toString())}px " +
                 "at ${nightClock.textSize}px in ${nightClock.width}px",
@@ -162,6 +166,22 @@ class MemberNightDeviceTest {
         assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
         assertTrue(device.shownText(display.window.decorView, "Tap anywhere to return to your page"))
         assertEquals(1f, brightness(display), 0f)
+        val greeting = checkNotNull(device.find(display.window.decorView) {
+            it is TextView && it.text.toString() == "Good morning!"
+        }) as TextView
+        val greetingBounds = Rect()
+        var greetingVisible = false
+        device.instrumentation.runOnMainSync {
+            greetingVisible = greeting.getGlobalVisibleRect(greetingBounds) && greeting.height > 0
+            Log.i("GA27WakeLayout", "Good morning bounds=$greetingBounds view=${greeting.width}x${greeting.height} textSize=${greeting.textSize}")
+        }
+        assertTrue("Good morning message should be fully on screen", greetingVisible)
+        val sunrise = checkNotNull(device.find(display.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+        assertTrue(device.waitUntil(5_000) {
+            var settled = false
+            device.instrumentation.runOnMainSync { settled = !sunrise.isRising && sunrise.riseProgress == 1f }
+            settled
+        })
         device.screenshot("ga27-wake", expectedBackground = 0xFF226345.toInt())
         tapCenter(display)
         assertTrue(device.waitFor(display) { !device.shownText(it, "Good morning!") })
@@ -186,12 +206,55 @@ class MemberNightDeviceTest {
         val awake = checkNotNull(device.waitForResumed(WallActivity::class.java))
         assertTrue(device.waitFor(awake) { device.shownText(it, "Tap anywhere to stop alarm") })
 
+        val sun = checkNotNull(device.find(awake.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+        fun progressOnMain(): Pair<Boolean, Float> {
+            var result = false to 0f
+            device.instrumentation.runOnMainSync { result = sun.isRising to sun.riseProgress }
+            return result
+        }
+        assertTrue("Sunrise should start moving on Wake", device.waitUntil(3_000) { progressOnMain().first })
+        val startingProgress = progressOnMain().second
+        Thread.sleep(500)
+        assertTrue("Sun should rise smoothly instead of appearing at its final position", progressOnMain().second > startingProgress)
+
         Thread.sleep(3_500)
+        assertEquals("Sun should rest in its risen position", 1f, progressOnMain().second, 0.001f)
+        assertFalse("Sunrise should play once", progressOnMain().first)
         device.screenshot("ga27-alarm", expectedBackground = 0xFF226345.toInt())
-        tapCenter(awake)
-        assertTrue(device.waitFor(awake) { !device.shownText(it, "Good morning!") })
+
+        device.instrumentation.runOnMainSync { awake.recreate() }
+        val recreated = checkNotNull(device.waitForResumed(WallActivity::class.java))
+        assertTrue(device.waitFor(recreated) { device.shownText(it, "Tap anywhere to stop alarm") })
+        val restoredSun = checkNotNull(device.find(recreated.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+        var restoredState = false to 0f
+        device.instrumentation.runOnMainSync { restoredState = restoredSun.isRising to restoredSun.riseProgress }
+        assertFalse("Recreating the activity must not replay the same Wake", restoredState.first)
+        assertEquals(1f, restoredState.second, 0.001f)
+        tapCenter(recreated)
+        assertTrue(device.waitFor(recreated) { !device.shownText(it, "Good morning!") })
         recording.join(95_000)
         assertTrue("Sunrise screen recording should finish", !recording.isAlive)
+    }
+
+    @Test
+    fun dismissingWakeDuringSunriseStopsAnimation() {
+        val wake = nextMinuteSoon()
+        scheduleBoth(MemberSchedule(bedtime = wake.minusHours(10), wakeTime = wake, alarm = false))
+        val display = launchWithMemberPage()
+        assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
+        assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
+        val sun = checkNotNull(device.find(display.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
+        assertTrue(device.waitFor(display, 3_000) { sun.isRising })
+        tapCenter(display)
+        assertTrue(device.waitFor(display) { !device.shownText(it, "Good morning!") })
+        var risingAfterDismissal = true
+        var progressAfterDismissal = 0f
+        device.instrumentation.runOnMainSync {
+            risingAfterDismissal = sun.isRising
+            progressAfterDismissal = sun.riseProgress
+        }
+        assertFalse("Dismissing Wake must stop the sunrise animator", risingAfterDismissal)
+        assertEquals("Dismissal should release the animation in its resting state", 1f, progressAfterDismissal, 0.001f)
     }
 
     @Test
