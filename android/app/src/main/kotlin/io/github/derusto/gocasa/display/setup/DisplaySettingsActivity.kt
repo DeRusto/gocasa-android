@@ -83,7 +83,15 @@ class DisplaySettingsActivity : Activity() {
         if (settings.displayMode == DisplayMode.MEMBER) {
             memberSection = MemberSettingsSection(this@DisplaySettingsActivity, settings).also { it.addTo(this) }
         }
-        steps = ServerPermissionsSection(this@DisplaySettingsActivity, settings, { homeRoleRequested }).also { it.addTo(this) }
+        steps = ServerPermissionsSection(
+            this@DisplaySettingsActivity,
+            settings,
+            { homeRoleRequested },
+            {
+                homeRoleRequested = true
+                DeviceSetup.fix(this@DisplaySettingsActivity, SetupStep.HOME_APP)
+            },
+        ).also { it.addTo(this) }
         if (settings.displayMode == DisplayMode.WALL) {
             wallControls = WallControlsSection(this@DisplaySettingsActivity, settings, ::showSteps).also { it.addTo(this) }
         }

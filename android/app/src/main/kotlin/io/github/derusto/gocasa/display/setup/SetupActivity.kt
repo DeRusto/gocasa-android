@@ -45,6 +45,8 @@ class SetupActivity : Activity() {
         settings = WallSettings(this)
         readIntent(intent)
         savedInstanceState?.getString(EXTRA_SCREEN)?.let { screen = SetupScreen.valueOf(it) }
+        waitingForKiosk = savedInstanceState?.getBoolean(EXTRA_WAITING_FOR_KIOSK, false) ?: false
+        homeRoleRequested = savedInstanceState?.getBoolean(EXTRA_HOME_ROLE_REQUESTED, false) ?: false
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             addView(content())
@@ -70,6 +72,8 @@ class SetupActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(EXTRA_SCREEN, screen.name)
+        outState.putBoolean(EXTRA_WAITING_FOR_KIOSK, waitingForKiosk)
+        outState.putBoolean(EXTRA_HOME_ROLE_REQUESTED, homeRoleRequested)
     }
 
     /** The step's words on top, the navigation along the bottom edge, so landscape width is used. */
@@ -237,6 +241,8 @@ class SetupActivity : Activity() {
     companion object {
         private const val EXTRA_SCREEN = "screen"
         private const val EXTRA_SINGLE_STEP = "singleStep"
+        private const val EXTRA_WAITING_FOR_KIOSK = "waitingForKiosk"
+        private const val EXTRA_HOME_ROLE_REQUESTED = "homeRoleRequested"
 
         /** A line of words stays readable at about 55 characters, however wide the screen. */
         private const val READING_WIDTH_DP = 440

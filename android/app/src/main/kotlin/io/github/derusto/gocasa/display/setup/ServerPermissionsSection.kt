@@ -14,6 +14,7 @@ internal class ServerPermissionsSection(
     private val activity: Activity,
     private val settings: WallSettings,
     private val homeRoleFallback: () -> Boolean,
+    private val requestHomeRole: () -> Unit,
 ) {
     private val rows = mutableMapOf<SetupStep, Pair<TextView, Button>>()
 
@@ -78,7 +79,7 @@ internal class ServerPermissionsSection(
                 DeviceSetup.openKioskSatellite(activity)
             } else if (step == SetupStep.HOME_APP && homeRoleFallback()) {
                 DeviceSetup.openHomeSettings(activity)
-            } else DeviceSetup.fix(activity, step)
+            } else if (step == SetupStep.HOME_APP) requestHomeRole() else DeviceSetup.fix(activity, step)
         }
         fix.contentDescription = "${context.getString(label)} ${context.getString(step.copy.label)}"
         rows[step] = state to fix
