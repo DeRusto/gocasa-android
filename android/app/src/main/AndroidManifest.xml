@@ -20,6 +20,14 @@
 
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <package android:name="me.jxl.kiosk_satellite" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:label="GoCasa Display"
@@ -27,16 +35,21 @@
         android:usesCleartextTraffic="true">
         <activity
             android:name=".WallActivity"
-            android:exported="true"
+            android:exported="false"
             android:launchMode="singleTask"
             android:showWhenLocked="true"
-            android:turnScreenOn="true">
+            android:turnScreenOn="true" />
+        <activity-alias
+            android:name=".HomeAlias"
+            android:enabled="true"
+            android:exported="true"
+            android:targetActivity=".WallActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <service
             android:name=".camerawake.CameraWakeService"

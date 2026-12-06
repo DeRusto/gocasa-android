@@ -31,6 +31,8 @@
     <string name="setup_home_loss">Required: without it the %1$s doesn\'t open on start-up, and Camera wake can\'t wake the screen.</string>
     <string name="setup_home_action">Set as Home app</string>
     <string name="setup_home_done">GoCasa Display is the Home app.</string>
+    <string name="setup_home_kiosk_body">Kiosk Satellite is set to act as the home screen. In Kiosk Satellite, open Settings &gt; Home Launcher and turn off Act as the home screen.</string>
+    <string name="setup_home_kiosk_action">Open Kiosk Satellite</string>
     <string name="setup_admin_title">Turn the screen really off</string>
     <string name="setup_admin_body">During Night mode\'s black screen, the Display app turns the screen off. Android calls this device admin; it is only used to lock the screen.</string>
     <string name="setup_admin_loss">If you skip it: the black screen is drawn over the %1$s and the backlight stays on.</string>
@@ -114,6 +116,9 @@
     <string name="settings_title">Display settings</string>
     <string name="settings_step_server">Server</string>
     <string name="settings_step_home">Home app</string>
+    <string name="settings_home_launcher">Act as the home screen</string>
+    <string name="settings_home_launcher_off_warning">GoCasa won’t come back on its own after a reboot or Home press.</string>
+    <string name="settings_home_kiosk">Kiosk Satellite is set to act as the home screen. In Kiosk Satellite, open Settings &gt; Home Launcher and turn off Act as the home screen.</string>
     <string name="settings_step_admin">Screen off (device admin)</string>
     <string name="settings_step_camera">Camera</string>
     <string name="settings_step_lock">Screen lock</string>

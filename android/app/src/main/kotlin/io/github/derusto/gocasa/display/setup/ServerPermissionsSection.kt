@@ -39,7 +39,9 @@ internal class ServerPermissionsSection(private val activity: Activity, private 
             val (state, fix) = row
             val done = status.isDone(step)
             val server = settings.savedServer
-            state.text = if (step == SetupStep.SERVER && server != null) server.name ?: server.url else activity.getString(
+            state.text = if (step == SetupStep.HOME_APP && DeviceSetup.homeOwner(activity) == HomeOwner.KIOSK_SATELLITE) {
+                activity.getString(R.string.settings_home_kiosk)
+            } else if (step == SetupStep.SERVER && server != null) server.name ?: server.url else activity.getString(
                 when {
                     done -> R.string.settings_ok
                     step == SetupStep.LOCK_SCREEN -> R.string.settings_lock_set
@@ -49,6 +51,9 @@ internal class ServerPermissionsSection(private val activity: Activity, private 
             )
             state.setTextColor(if (done) OK_COLOR else WARNING_COLOR)
             fix.shown(!done || step == SetupStep.SERVER)
+            if (step == SetupStep.HOME_APP && !done && DeviceSetup.homeOwner(activity) == HomeOwner.KIOSK_SATELLITE) {
+                fix.text = activity.getString(R.string.setup_home_kiosk_action)
+            } else if (step != SetupStep.SERVER) fix.text = activity.getString(R.string.settings_fix)
         }
     }
 

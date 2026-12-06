@@ -10,6 +10,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.R
@@ -34,6 +35,9 @@ class DisplaySettingsActivity : Activity() {
     private val memberLoader = Executors.newSingleThreadExecutor()
     private var memberDialog: AlertDialog? = null
     private var memberSection: MemberSettingsSection? = null
+    private var homeLauncherSwitch: Switch? = null
+    private var homeLauncherWarning: TextView? = null
+    private var changingHomeLauncher = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,6 +76,7 @@ class DisplaySettingsActivity : Activity() {
         val pad = dp(24)
         setPadding(pad, dp(16), pad, pad)
         titleBar()
+        homeLauncherControl()
         modeSwitch()
         updates.addTo(this)
         if (settings.displayMode == DisplayMode.MEMBER) {
@@ -80,6 +85,23 @@ class DisplaySettingsActivity : Activity() {
         steps = ServerPermissionsSection(this@DisplaySettingsActivity, settings).also { it.addTo(this) }
         if (settings.displayMode == DisplayMode.WALL) {
             wallControls = WallControlsSection(this@DisplaySettingsActivity, settings, ::showSteps).also { it.addTo(this) }
+        }
+    }
+
+    private fun LinearLayout.homeLauncherControl() {
+        sectionTitle(R.string.settings_home_launcher, top = 8)
+        homeLauncherSwitch = Switch(context).apply {
+            text = getString(R.string.settings_home_launcher)
+            isChecked = DeviceSetup.homeLauncherEnabled(this@DisplaySettingsActivity)
+            setOnCheckedChangeListener { _, enabled ->
+                if (changingHomeLauncher) return@setOnCheckedChangeListener
+                DeviceSetup.setHomeLauncherEnabled(this@DisplaySettingsActivity, enabled)
+                if (enabled) DeviceSetup.requestHomeRole(this@DisplaySettingsActivity)
+                showSteps()
+            }
+        }.also(::addView)
+        homeLauncherWarning = text(size = 16f, top = 0, value = getString(R.string.settings_home_launcher_off_warning)).apply {
+            shown(!DeviceSetup.homeLauncherEnabled(this@DisplaySettingsActivity))
         }
     }
 
@@ -222,6 +244,13 @@ class DisplaySettingsActivity : Activity() {
     private fun showSteps() {
         if (!unlocked) return
         val status = DeviceSetup.status(this)
+        homeLauncherSwitch?.let {
+            changingHomeLauncher = true
+            val enabled = DeviceSetup.homeLauncherEnabled(this)
+            it.isChecked = enabled
+            homeLauncherWarning?.shown(!enabled)
+            changingHomeLauncher = false
+        }
         steps.refresh(status)
         wallControls?.refresh(status)
     }

@@ -134,12 +134,15 @@ class SetupActivity : Activity() {
                 title.setText(R.string.setup_done_title)
                 body.text = getString(R.string.setup_done_body, getString(settings.displayMode.settingsHoldHint))
             }
-            else -> show(step!!.copy.title, step.copy.body, display)
+            else -> if (step == SetupStep.HOME_APP && DeviceSetup.homeOwner(this) == HomeOwner.KIOSK_SATELLITE) {
+                title.setText(step.copy.title)
+                body.setText(R.string.setup_home_kiosk_body)
+            } else show(step!!.copy.title, step.copy.body, display)
         }
         // A screen lock that is already None needs no warning or settings button.
         val nothingToAsk = done && step == SetupStep.LOCK_SCREEN
         body.shown(!nothingToAsk)
-        loss.shown(step != null && !done)
+        loss.shown(step != null && !done && !(step == SetupStep.HOME_APP && DeviceSetup.homeOwner(this) == HomeOwner.KIOSK_SATELLITE))
         step?.let { loss.text = getString(it.copy.loss, display) }
         status.shown(done)
         if (done) status.text = doneText(step!!, display)
@@ -153,6 +156,9 @@ class SetupActivity : Activity() {
                     DisplayMode.MEMBER -> R.string.setup_open_member
                 }
                 SetupScreen.SERVER -> if (done) R.string.settings_change_server else R.string.setup_server_action
+                SetupScreen.HOME_APP -> if (DeviceSetup.homeOwner(this) == HomeOwner.KIOSK_SATELLITE) {
+                    R.string.setup_home_kiosk_action
+                } else step!!.copy.action
                 else -> step!!.copy.action
             },
         )
