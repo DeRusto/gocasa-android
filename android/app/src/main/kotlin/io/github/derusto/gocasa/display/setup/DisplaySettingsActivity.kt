@@ -38,6 +38,7 @@ class DisplaySettingsActivity : Activity() {
     private var homeLauncherSwitch: Switch? = null
     private var homeLauncherWarning: TextView? = null
     private var changingHomeLauncher = false
+    private var homeRoleRequested = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,7 +83,7 @@ class DisplaySettingsActivity : Activity() {
         if (settings.displayMode == DisplayMode.MEMBER) {
             memberSection = MemberSettingsSection(this@DisplaySettingsActivity, settings).also { it.addTo(this) }
         }
-        steps = ServerPermissionsSection(this@DisplaySettingsActivity, settings).also { it.addTo(this) }
+        steps = ServerPermissionsSection(this@DisplaySettingsActivity, settings, { homeRoleRequested }).also { it.addTo(this) }
         if (settings.displayMode == DisplayMode.WALL) {
             wallControls = WallControlsSection(this@DisplaySettingsActivity, settings, ::showSteps).also { it.addTo(this) }
         }
@@ -96,7 +97,10 @@ class DisplaySettingsActivity : Activity() {
             setOnCheckedChangeListener { _, enabled ->
                 if (changingHomeLauncher) return@setOnCheckedChangeListener
                 DeviceSetup.setHomeLauncherEnabled(this@DisplaySettingsActivity, enabled)
-                if (enabled) DeviceSetup.requestHomeRole(this@DisplaySettingsActivity)
+                if (enabled) {
+                    homeRoleRequested = true
+                    DeviceSetup.requestHomeRole(this@DisplaySettingsActivity)
+                } else homeRoleRequested = false
                 showSteps()
             }
         }.also(::addView)
@@ -234,6 +238,9 @@ class DisplaySettingsActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == DeviceSetup.REQUEST_STEP && homeRoleRequested && DeviceSetup.homeOwner(this) != HomeOwner.GO_CASA) {
+            homeRoleRequested = true
+        }
         showSteps()
         updates.onActivityResult(requestCode)
     }

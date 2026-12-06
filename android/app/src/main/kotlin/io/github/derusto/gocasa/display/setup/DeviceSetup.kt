@@ -83,7 +83,7 @@ internal object DeviceSetup {
             SetupStep.SERVER -> start(activity, Intent(activity, ServerPickerActivity::class.java))
             SetupStep.HOME_APP -> {
                 setHomeLauncherEnabled(activity, true)
-                if (homeOwner(activity) == HomeOwner.KIOSK_SATELLITE) startKioskSatellite(activity)
+                if (homeOwner(activity) == HomeOwner.KIOSK_SATELLITE) openKioskSatellite(activity)
                 else {
                     start(activity, homeAppIntent(activity))
                 }
@@ -109,10 +109,16 @@ internal object DeviceSetup {
 
     fun requestHomeRole(activity: Activity) = start(activity, homeAppIntent(activity))
 
-    private fun startKioskSatellite(activity: Activity) {
+    fun openHomeSettings(activity: Activity) = start(activity, Intent(Settings.ACTION_HOME_SETTINGS))
+
+    fun openKioskSatellite(activity: Activity) {
         val intent = activity.packageManager.getLaunchIntentForPackage(KIOSK_SATELLITE_PACKAGE)
             ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(KIOSK_SATELLITE_PACKAGE)
-        start(activity, intent)
+        try {
+            activity.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
     }
 
     private fun fixCamera(activity: Activity) {

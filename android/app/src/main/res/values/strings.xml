@@ -33,6 +33,7 @@
     <string name="setup_home_done">GoCasa Display is the Home app.</string>
     <string name="setup_home_kiosk_body">Kiosk Satellite is set to act as the home screen. In Kiosk Satellite, open Settings &gt; Home Launcher and turn off Act as the home screen.</string>
     <string name="setup_home_kiosk_action">Open Kiosk Satellite</string>
+    <string name="setup_home_settings_action">Open Home settings</string>
     <string name="setup_admin_title">Turn the screen really off</string>
     <string name="setup_admin_body">During Night mode\'s black screen, the Display app turns the screen off. Android calls this device admin; it is only used to lock the screen.</string>
     <string name="setup_admin_loss">If you skip it: the black screen is drawn over the %1$s and the backlight stays on.</string>

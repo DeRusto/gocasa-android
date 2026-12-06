@@ -10,7 +10,11 @@ import io.github.derusto.gocasa.display.R
 import io.github.derusto.gocasa.display.WallSettings
 
 /** Display settings' server and permission steps, two to a row, each with its status and a Fix. */
-internal class ServerPermissionsSection(private val activity: Activity, private val settings: WallSettings) {
+internal class ServerPermissionsSection(
+    private val activity: Activity,
+    private val settings: WallSettings,
+    private val homeRoleFallback: () -> Boolean,
+) {
     private val rows = mutableMapOf<SetupStep, Pair<TextView, Button>>()
 
     fun addTo(parent: LinearLayout) = with(parent) {
@@ -53,6 +57,8 @@ internal class ServerPermissionsSection(private val activity: Activity, private 
             fix.shown(!done || step == SetupStep.SERVER)
             if (step == SetupStep.HOME_APP && !done && DeviceSetup.homeOwner(activity) == HomeOwner.KIOSK_SATELLITE) {
                 fix.text = activity.getString(R.string.setup_home_kiosk_action)
+            } else if (step == SetupStep.HOME_APP && homeRoleFallback()) {
+                fix.text = activity.getString(R.string.setup_home_settings_action)
             } else if (step != SetupStep.SERVER) fix.text = activity.getString(R.string.settings_fix)
         }
     }
@@ -67,7 +73,13 @@ internal class ServerPermissionsSection(private val activity: Activity, private 
         val state = labels.text(size = 15f, top = 0)
         addView(labels, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val label = if (step == SetupStep.SERVER) R.string.settings_change_server else R.string.settings_fix
-        val fix = button(label, roomy = true) { DeviceSetup.fix(activity, step) }
+        val fix = button(label, roomy = true) {
+            if (step == SetupStep.HOME_APP && DeviceSetup.homeOwner(activity) == HomeOwner.KIOSK_SATELLITE) {
+                DeviceSetup.openKioskSatellite(activity)
+            } else if (step == SetupStep.HOME_APP && homeRoleFallback()) {
+                DeviceSetup.openHomeSettings(activity)
+            } else DeviceSetup.fix(activity, step)
+        }
         fix.contentDescription = "${context.getString(label)} ${context.getString(step.copy.label)}"
         rows[step] = state to fix
     }

@@ -98,4 +98,9 @@ class SetupFlowTest {
         val optionalLost = allDone.copy(deviceAdmin = false, camera = false, screenLockOff = false)
         assertNull(screenOnLaunch(setupFinished = true, status = optionalLost))
     }
+
+    @Test
+    fun launchDoesNotReopenHomeWhenTheDisplayHomeSwitchIsOff() {
+        assertNull(screenOnLaunch(true, allDone.copy(homeApp = false), homeStepRequired = false))
+    }
 }

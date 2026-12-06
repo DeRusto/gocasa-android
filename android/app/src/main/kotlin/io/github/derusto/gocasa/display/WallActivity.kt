@@ -144,7 +144,11 @@ class WallActivity : Activity() {
             return
         }
         // First-run setup until it has finished, then a lost server or Home app reopens that step.
-        screenOnLaunch(settings.setupFinished, DeviceSetup.status(this))?.let { return SetupActivity.open(this, it) }
+        screenOnLaunch(
+            settings.setupFinished,
+            DeviceSetup.status(this),
+            homeStepRequired = DeviceSetup.homeLauncherEnabled(this),
+        )?.let { return SetupActivity.open(this, it) }
         val server = settings.savedServer ?: return
         if (mode == DisplayMode.WALL) {
             updateBadge.refresh() // Display settings may have checked.

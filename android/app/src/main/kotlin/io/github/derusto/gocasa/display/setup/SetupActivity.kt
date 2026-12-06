@@ -27,6 +27,8 @@ class SetupActivity : Activity() {
     private lateinit var settings: WallSettings
     private lateinit var screen: SetupScreen
     private var singleStep = false
+    private var waitingForKiosk = false
+    private var homeRoleRequested = false
 
     private lateinit var main: LinearLayout
     private lateinit var nav: LinearLayout
@@ -103,13 +105,21 @@ class SetupActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (waitingForKiosk) {
+            waitingForKiosk = false
+            advanceIfDone()
+            return
+        }
         render() // A system screen may have granted or taken something meanwhile.
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == DeviceSetup.REQUEST_STEP) advanceIfDone()
+        if (requestCode == DeviceSetup.REQUEST_STEP) {
+            if (homeRoleRequested && !DeviceSetup.status(this).isDone(SetupStep.HOME_APP)) homeRoleRequested = true
+            advanceIfDone()
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -188,7 +198,14 @@ class SetupActivity : Activity() {
         when (screen) {
             SetupScreen.WELCOME -> goNext()
             SetupScreen.DONE -> openWall()
-            else -> DeviceSetup.fix(this, screen.step!!)
+            else -> {
+                if (screen == SetupScreen.HOME_APP && homeRoleRequested) DeviceSetup.openHomeSettings(this)
+                else {
+                    homeRoleRequested = screen == SetupScreen.HOME_APP && DeviceSetup.homeOwner(this) != HomeOwner.KIOSK_SATELLITE
+                    waitingForKiosk = screen == SetupScreen.HOME_APP && DeviceSetup.homeOwner(this) == HomeOwner.KIOSK_SATELLITE
+                    DeviceSetup.fix(this, screen.step!!)
+                }
+            }
         }
     }
 
