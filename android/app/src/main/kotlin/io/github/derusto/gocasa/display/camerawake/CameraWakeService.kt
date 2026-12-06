@@ -27,7 +27,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
-import io.github.derusto.gocasa.display.WallActivity
+import io.github.derusto.gocasa.display.WallDisplayActivity
 import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.WallSettings
 
@@ -289,8 +289,8 @@ class CameraWakeService : Service() {
         // the Wall has been hidden for 10 s). The wake lock below then lights the screen, and the
         // Wall, still on top, shows; the listener tells it either way.
         startActivity(
-            Intent(this, WallActivity::class.java)
-                .setAction(WallActivity.ACTION_CAMERA_WAKE)
+            Intent(this, WallDisplayActivity::class.java)
+                .setAction(WallDisplayActivity.ACTION_CAMERA_WAKE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         // A backup in case the launch alone doesn't turn the screen on.

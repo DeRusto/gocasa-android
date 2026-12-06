@@ -65,7 +65,7 @@ class MemberPersonCheck {
             settings.memberSettings = MemberSettings(day, day)
             settings.showMember(3)
         }
-        val display = device.launch(WallActivity::class.java)
+        val display = device.launch(WallDisplayActivity::class.java)
         assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
         log("Amber Night screen up; Wake time at $wake, alarm volume ${audio.getStreamVolume(AudioManager.STREAM_ALARM)}")
 

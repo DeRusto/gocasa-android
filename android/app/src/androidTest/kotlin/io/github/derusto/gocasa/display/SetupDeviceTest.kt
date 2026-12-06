@@ -58,7 +58,7 @@ class SetupDeviceTest {
     @Test
     fun firstLaunchWalksEveryStepInOrderAndEndsOnTheWall() {
         val goCasa = startGoCasa()
-        device.launch(WallActivity::class.java)
+        device.launch(WallDisplayActivity::class.java)
         val setup = device.waitForResumed(SetupActivity::class.java)!!
         expectTitle(setup, "Welcome to GoCasa Display")
         device.screenshot("setup-1-welcome")
@@ -110,7 +110,7 @@ class SetupDeviceTest {
         assertFalse(settings.setupFinished)
         click(setup, "Open the Wall display")
 
-        val wall = device.waitForResumed(WallActivity::class.java)!!
+        val wall = device.waitForResumed(WallDisplayActivity::class.java)!!
         assertTrue(settings.setupFinished)
         assertEquals("http://127.0.0.1:${goCasa.port}/", settings.savedServer?.url)
         assertTrue("the Wall loads GoCasa", device.waitFor(wall) { root -> root.findWebView()?.url?.contains(":${goCasa.port}") == true })
@@ -122,7 +122,7 @@ class SetupDeviceTest {
         settings.setupFinished = true
 
         // Server lost.
-        device.launch(WallActivity::class.java)
+        device.launch(WallDisplayActivity::class.java)
         var setup = device.waitForResumed(SetupActivity::class.java)!!
         expectTitle(setup, "Connect to GoCasa")
         assertFalse(button(setup, "Back to the Wall display").isEnabled)
@@ -132,7 +132,7 @@ class SetupDeviceTest {
         // Home app lost.
         settings.savedServer = SavedServer(null, "http://127.0.0.1:${goCasa.port}/")
         device.shell("cmd role remove-role-holder --user 0 android.app.role.HOME ${context.packageName}")
-        device.launch(WallActivity::class.java)
+        device.launch(WallDisplayActivity::class.java)
         setup = device.waitForResumed(SetupActivity::class.java)!!
         expectTitle(setup, "Make it the Home app")
         assertTrue(shown(setup, "Required: without it the Wall display doesn't open on start-up, and Camera wake can't wake the screen."))
@@ -142,9 +142,9 @@ class SetupDeviceTest {
 
         // Both in place: the Wall stays, even without the optional device admin.
         device.holdHomeRole()
-        device.launch(WallActivity::class.java)
+        device.launch(WallDisplayActivity::class.java)
         Thread.sleep(2_000)
-        assertTrue(device.resumed() is WallActivity)
+        assertTrue(device.resumed() is WallDisplayActivity)
     }
 
     @Test
@@ -155,14 +155,14 @@ class SetupDeviceTest {
         goCasa.pageScript = """gocasaDisplay.send({type: "state", screen: "awake", cameraWake: true});"""
         settings.setupFinished = true
         settings.savedServer = SavedServer(null, "http://127.0.0.1:${goCasa.port}/")
-        val wall = device.launch(WallActivity::class.java)
+        val wall = device.launch(WallDisplayActivity::class.java)
         assertTrue(device.waitFor(wall) { root -> root.findWebView()?.progress == 100 })
         val width = wall.window.decorView.width.toFloat()
         val height = wall.window.decorView.height.toFloat()
 
         hold(x = 5f, y = 5f, millis = 2_000)
         Thread.sleep(500)
-        assertTrue("a 2 s hold leaves the Wall", device.resumed() is WallActivity)
+        assertTrue("a 2 s hold leaves the Wall", device.resumed() is WallDisplayActivity)
 
         hold(x = width - 5f, y = height - 5f, millis = 5_500)
         val displaySettings = device.waitForResumed(DisplaySettingsActivity::class.java, 5_000)!!
@@ -205,7 +205,7 @@ class SetupDeviceTest {
         goCasa.pageScript = """gocasaDisplay.send({type: "state", screen: "awake", cameraWake: true});"""
         settings.setupFinished = true
         settings.savedServer = SavedServer(null, "http://127.0.0.1:${goCasa.port}/")
-        val wall = device.launch(WallActivity::class.java)
+        val wall = device.launch(WallDisplayActivity::class.java)
 
         assertTrue("the system camera prompt opens", device.waitUntil(20_000) { permissionPromptOnTop() })
         assertTrue(settings.cameraPromptShown)

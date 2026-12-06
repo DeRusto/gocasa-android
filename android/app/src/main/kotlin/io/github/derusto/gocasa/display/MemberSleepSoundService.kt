@@ -108,7 +108,7 @@ class MemberSleepSoundService : Service() {
             },
         )
         val showDisplay = PendingIntent.getActivity(
-            this, 0, Intent(this, WallActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+            this, 0, Intent(this, WallDisplayActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_media_play)

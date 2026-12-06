@@ -16,7 +16,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.R
-import io.github.derusto.gocasa.display.WallActivity
+import io.github.derusto.gocasa.display.WallDisplayActivity
 import io.github.derusto.gocasa.display.WallSettings
 
 /**
@@ -27,6 +27,8 @@ class SetupActivity : Activity() {
     private lateinit var settings: WallSettings
     private lateinit var screen: SetupScreen
     private var singleStep = false
+    private var waitingForKiosk = false
+    private var homeRoleRequested = false
 
     private lateinit var main: LinearLayout
     private lateinit var nav: LinearLayout
@@ -43,6 +45,8 @@ class SetupActivity : Activity() {
         settings = WallSettings(this)
         readIntent(intent)
         savedInstanceState?.getString(EXTRA_SCREEN)?.let { screen = SetupScreen.valueOf(it) }
+        waitingForKiosk = savedInstanceState?.getBoolean(EXTRA_WAITING_FOR_KIOSK, false) ?: false
+        homeRoleRequested = savedInstanceState?.getBoolean(EXTRA_HOME_ROLE_REQUESTED, false) ?: false
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             addView(content())
@@ -68,6 +72,8 @@ class SetupActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(EXTRA_SCREEN, screen.name)
+        outState.putBoolean(EXTRA_WAITING_FOR_KIOSK, waitingForKiosk)
+        outState.putBoolean(EXTRA_HOME_ROLE_REQUESTED, homeRoleRequested)
     }
 
     /** The step's words on top, the navigation along the bottom edge, so landscape width is used. */
@@ -103,13 +109,21 @@ class SetupActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (waitingForKiosk) {
+            waitingForKiosk = false
+            advanceIfDone()
+            return
+        }
         render() // A system screen may have granted or taken something meanwhile.
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == DeviceSetup.REQUEST_STEP) advanceIfDone()
+        if (requestCode == DeviceSetup.REQUEST_STEP) {
+            if (homeRoleRequested && !DeviceSetup.status(this).isDone(SetupStep.HOME_APP)) homeRoleRequested = true
+            advanceIfDone()
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -134,12 +148,15 @@ class SetupActivity : Activity() {
                 title.setText(R.string.setup_done_title)
                 body.text = getString(R.string.setup_done_body, getString(settings.displayMode.settingsHoldHint))
             }
-            else -> show(step!!.copy.title, step.copy.body, display)
+            else -> if (step == SetupStep.HOME_APP && DeviceSetup.homeOwner(this) == HomeOwner.KIOSK_SATELLITE) {
+                title.setText(step.copy.title)
+                body.setText(R.string.setup_home_kiosk_body)
+            } else show(step!!.copy.title, step.copy.body, display)
         }
         // A screen lock that is already None needs no warning or settings button.
         val nothingToAsk = done && step == SetupStep.LOCK_SCREEN
         body.shown(!nothingToAsk)
-        loss.shown(step != null && !done)
+        loss.shown(step != null && !done && !(step == SetupStep.HOME_APP && DeviceSetup.homeOwner(this) == HomeOwner.KIOSK_SATELLITE))
         step?.let { loss.text = getString(it.copy.loss, display) }
         status.shown(done)
         if (done) status.text = doneText(step!!, display)
@@ -153,6 +170,9 @@ class SetupActivity : Activity() {
                     DisplayMode.MEMBER -> R.string.setup_open_member
                 }
                 SetupScreen.SERVER -> if (done) R.string.settings_change_server else R.string.setup_server_action
+                SetupScreen.HOME_APP -> if (DeviceSetup.homeOwner(this) == HomeOwner.KIOSK_SATELLITE) {
+                    R.string.setup_home_kiosk_action
+                } else step!!.copy.action
                 else -> step!!.copy.action
             },
         )
@@ -182,7 +202,16 @@ class SetupActivity : Activity() {
         when (screen) {
             SetupScreen.WELCOME -> goNext()
             SetupScreen.DONE -> openWall()
-            else -> DeviceSetup.fix(this, screen.step!!)
+            else -> {
+                if (screen == SetupScreen.HOME_APP && DeviceSetup.homeOwner(this) == HomeOwner.KIOSK_SATELLITE) {
+                    waitingForKiosk = true
+                    DeviceSetup.openKioskSatellite(this)
+                } else if (screen == SetupScreen.HOME_APP && homeRoleRequested) DeviceSetup.openHomeSettings(this)
+                else {
+                    homeRoleRequested = screen == SetupScreen.HOME_APP && DeviceSetup.homeOwner(this) != HomeOwner.KIOSK_SATELLITE
+                    DeviceSetup.fix(this, screen.step!!)
+                }
+            }
         }
     }
 
@@ -207,13 +236,15 @@ class SetupActivity : Activity() {
 
     private fun openWall() {
         if (!singleStep) settings.setupFinished = true
-        startActivity(Intent(this, WallActivity::class.java))
+        startActivity(Intent(this, WallDisplayActivity::class.java))
         finish()
     }
 
     companion object {
         private const val EXTRA_SCREEN = "screen"
         private const val EXTRA_SINGLE_STEP = "singleStep"
+        private const val EXTRA_WAITING_FOR_KIOSK = "waitingForKiosk"
+        private const val EXTRA_HOME_ROLE_REQUESTED = "homeRoleRequested"
 
         /** A line of words stays readable at about 55 characters, however wide the screen. */
         private const val READING_WIDTH_DP = 440

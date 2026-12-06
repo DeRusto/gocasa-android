@@ -56,9 +56,9 @@ data class SetupStatus(
  * The screen to open on launch instead of the Wall, or null for the Wall: setup from the start
  * until it has been finished once, then only a required step that has been lost.
  */
-fun screenOnLaunch(setupFinished: Boolean, status: SetupStatus): SetupScreen? {
+fun screenOnLaunch(setupFinished: Boolean, status: SetupStatus, homeStepRequired: Boolean = true): SetupScreen? {
     if (!setupFinished) return SetupScreen.WELCOME
-    return SetupStep.entries.firstOrNull { it.required && !status.isDone(it) }?.screen
+    return SetupStep.entries.firstOrNull { it.required && (it != SetupStep.HOME_APP || homeStepRequired) && !status.isDone(it) }?.screen
 }
 
 /** The one-time native prompt over the Wall when GoCasa turns Camera wake on without the camera. */

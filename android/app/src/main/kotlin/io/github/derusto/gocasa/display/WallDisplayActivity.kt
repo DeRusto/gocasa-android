@@ -36,7 +36,7 @@ import io.github.derusto.gocasa.display.setup.shouldPromptForCamera
 import io.github.derusto.gocasa.display.update.UpdateBadge
 import io.github.derusto.gocasa.display.update.UpdateChecks
 
-class WallActivity : Activity() {
+class WallDisplayActivity : Activity() {
     private lateinit var settings: WallSettings
     private lateinit var mode: DisplayMode
     private lateinit var webView: WebView
@@ -101,7 +101,7 @@ class WallActivity : Activity() {
         showDisplay(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(updateBadge.host, LinearLayout.LayoutParams(-1, dp(72)))
-            addView(FrameLayout(this@WallActivity).apply {
+            addView(FrameLayout(this@WallDisplayActivity).apply {
                 addView(webView, FrameLayout.LayoutParams(-1, -1))
                 addView(recovery.cantReachScreen, FrameLayout.LayoutParams(-1, -1))
                 addView(blackOverlay, FrameLayout.LayoutParams(-1, -1))
@@ -144,7 +144,11 @@ class WallActivity : Activity() {
             return
         }
         // First-run setup until it has finished, then a lost server or Home app reopens that step.
-        screenOnLaunch(settings.setupFinished, DeviceSetup.status(this))?.let { return SetupActivity.open(this, it) }
+        screenOnLaunch(
+            settings.setupFinished,
+            DeviceSetup.status(this),
+            homeStepRequired = DeviceSetup.homeLauncherEnabled(this),
+        )?.let { return SetupActivity.open(this, it) }
         val server = settings.savedServer ?: return
         if (mode == DisplayMode.WALL) {
             updateBadge.refresh() // Display settings may have checked.

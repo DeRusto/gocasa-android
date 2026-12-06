@@ -54,7 +54,7 @@ internal object MemberAlarms {
         if (Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()) {
             try {
                 val showDisplay = PendingIntent.getActivity(
-                    context, 0, Intent(context, WallActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+                    context, 0, Intent(context, WallDisplayActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
                 )
                 val registered = manager.nextAlarmClock
                 if (nextWake !in registeredWakes || registered?.triggerTime != wake || registered.showIntent != showDisplay) {
@@ -133,7 +133,7 @@ class MemberAlarmReceiver : BroadcastReceiver() {
         val power = context.getSystemService(PowerManager::class.java)
         if (!lightScreen && !power.isInteractive) return // Already off.
         if (refreshVisible == null) {
-            context.startActivity(Intent(context, WallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(Intent(context, WallDisplayActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         if (lightScreen && !power.isInteractive) wakeScreen(power)
     }

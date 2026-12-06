@@ -143,7 +143,7 @@ class UpdateDeviceTest {
     }
 
     private fun openWall(): Activity {
-        val wall = device.launch(WallActivity::class.java)
+        val wall = device.launch(WallDisplayActivity::class.java)
         assertTrue(device.waitFor(wall) { root -> (device.find(root) { it is WebView } as WebView?)?.progress == 100 })
         return wall
     }
