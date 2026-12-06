@@ -203,10 +203,12 @@ class SetupActivity : Activity() {
             SetupScreen.WELCOME -> goNext()
             SetupScreen.DONE -> openWall()
             else -> {
-                if (screen == SetupScreen.HOME_APP && homeRoleRequested) DeviceSetup.openHomeSettings(this)
+                if (screen == SetupScreen.HOME_APP && DeviceSetup.homeOwner(this) == HomeOwner.KIOSK_SATELLITE) {
+                    waitingForKiosk = true
+                    DeviceSetup.openKioskSatellite(this)
+                } else if (screen == SetupScreen.HOME_APP && homeRoleRequested) DeviceSetup.openHomeSettings(this)
                 else {
                     homeRoleRequested = screen == SetupScreen.HOME_APP && DeviceSetup.homeOwner(this) != HomeOwner.KIOSK_SATELLITE
-                    waitingForKiosk = screen == SetupScreen.HOME_APP && DeviceSetup.homeOwner(this) == HomeOwner.KIOSK_SATELLITE
                     DeviceSetup.fix(this, screen.step!!)
                 }
             }
