@@ -64,7 +64,7 @@ class ServerDiscoveryDeviceTest {
         val moved = advertise("GoCasa Moved", "v1.2.0")
         settings.savedServer = SavedServer(moved.name, "http://127.0.0.1:${unusedPort()}/")
 
-        launch(WallActivity::class.java)
+        launch(WallDisplayActivity::class.java)
         assertTrue("saved URL follows the server", waitUntil(30_000) { settings.savedServer?.url?.endsWith(":${moved.port}/") == true })
         assertEquals(moved.name, settings.savedServer?.name)
         Thread.sleep(3_000)
@@ -74,7 +74,7 @@ class ServerDiscoveryDeviceTest {
     @Test
     fun wallShowsCantReachWhenTheNameDoesNotResolve() {
         settings.savedServer = SavedServer("GoCasa Gone", "http://127.0.0.1:${unusedPort()}/")
-        val wall = launch(WallActivity::class.java)
+        val wall = launch(WallDisplayActivity::class.java)
         assertTrue(waitFor(wall, 30_000) { shownText(it, "Can't reach GoCasa") && shownText(it, "Trying to reconnect to GoCasa…") })
         screenshot("wall-cant-reach")
     }
@@ -83,7 +83,7 @@ class ServerDiscoveryDeviceTest {
     fun cantReachKeepsRetryingAManualServerBehindAProxyUntilItAnswers() {
         val proxied = advertise("GoCasa Proxied", "v1.2.0").apply { down = true }
         settings.savedServer = SavedServer(null, "http://127.0.0.1:${proxied.port}/")
-        val wall = launch(WallActivity::class.java)
+        val wall = launch(WallDisplayActivity::class.java)
         assertTrue("502 shows Can't reach", waitFor(wall, 30_000) { shownText(it, "Can't reach GoCasa") })
 
         proxied.down = false

@@ -34,16 +34,16 @@
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="true">
         <activity
-            android:name=".WallActivity"
+            android:name=".WallDisplayActivity"
             android:exported="false"
             android:launchMode="singleTask"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
         <activity-alias
-            android:name=".HomeAlias"
+            android:name=".WallActivity"
             android:enabled="true"
             android:exported="true"
-            android:targetActivity=".WallActivity">
+            android:targetActivity=".WallDisplayActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
@@ -54,7 +54,7 @@
             android:name=".LauncherAlias"
             android:enabled="true"
             android:exported="true"
-            android:targetActivity=".WallActivity">
+            android:targetActivity=".WallDisplayActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

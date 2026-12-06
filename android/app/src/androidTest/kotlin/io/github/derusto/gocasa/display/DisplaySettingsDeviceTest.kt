@@ -247,7 +247,7 @@ class DisplaySettingsDeviceTest {
         server.pageScript = """gocasaDisplay.send({type: "state", screen: "night-black", cameraWake: true});"""
         chooseMember(wallSettings, "Mia")
 
-        assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallActivity && it !== wall } == true })
+        assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallDisplayActivity && it !== wall } == true })
         val memberDisplay = device.resumed()!!
         assertMemberPage(memberDisplay, 3)
         assertTrue(bridgeIsPresent(memberDisplay))
@@ -263,7 +263,7 @@ class DisplaySettingsDeviceTest {
         device.screenshot("ga21-member-hold-pin")
 
         device.finishAll()
-        val relaunched = device.launch(WallActivity::class.java)
+        val relaunched = device.launch(WallDisplayActivity::class.java)
         assertMemberPage(relaunched, 3)
         val memberSettings = openWithCornerHold(member = true)
         assertLocked(memberSettings)
@@ -278,7 +278,7 @@ class DisplaySettingsDeviceTest {
         server.pageScript = """gocasaDisplay.send({type: "state", screen: "awake", cameraWake: true});"""
         device.clickButton(memberSettings, "Apply mode")
 
-        assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallActivity && it !== relaunched } == true })
+        assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallDisplayActivity && it !== relaunched } == true })
         assertTrue(device.waitFor(device.resumed()!!) { device.find(it) { view -> view is WebView } != null })
         assertEquals(DisplayMode.WALL, WallSettings(context).displayMode)
         assertEquals(configuredServer, settings.savedServer)
@@ -374,7 +374,7 @@ class DisplaySettingsDeviceTest {
         device.enterAdminPin(screen)
         device.clickButton(screen, "Choose Member")
         chooseMember(screen, "Sam", missing = "Mia")
-        assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallActivity && it !== member } == true })
+        assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallDisplayActivity && it !== member } == true })
         assertMemberPage(device.resumed()!!, 1)
         assertEquals(1, server.pinChecks)
     }
@@ -408,9 +408,9 @@ class DisplaySettingsDeviceTest {
         return result.poll(5, java.util.concurrent.TimeUnit.SECONDS) == "\"object\""
     }
 
-    private fun launchDisplay(): WallActivity {
+    private fun launchDisplay(): WallDisplayActivity {
         device.holdHomeRole()
-        return device.launch(WallActivity::class.java)
+        return device.launch(WallDisplayActivity::class.java)
     }
 
     private fun openWithCornerHold(member: Boolean = false): Activity {

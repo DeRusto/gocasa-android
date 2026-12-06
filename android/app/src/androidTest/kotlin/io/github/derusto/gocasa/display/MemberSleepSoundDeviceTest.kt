@@ -70,7 +70,7 @@ class MemberSleepSoundDeviceTest {
         val wake = bedtime.plusMinutes(1)
         val day = MemberSchedule(bedtime.toLocalTime(), wake.toLocalTime(), alarm = true)
         save(MemberSettings(day, day, sleepSound = SleepSound.RAIN, sleepVolume = 30))
-        val display = device.launch(WallActivity::class.java)
+        val display = device.launch(WallDisplayActivity::class.java)
         val mediaVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         assertFalse("No sleep sound before Bedtime", sleepPlaying())
 
@@ -95,7 +95,7 @@ class MemberSleepSoundDeviceTest {
     @Test
     fun keepsPlayingWhenThePageTakesAudioFocusAndTheScreenGoesOff() {
         startNight(SleepSound.WAVES)
-        device.launch(WallActivity::class.java)
+        device.launch(WallDisplayActivity::class.java)
         assertTrue(device.waitUntil(10_000, ::sleepPlaying))
 
         // Chromium's WebView takes persistent AUDIOFOCUS_GAIN in this process once a page is audible.
@@ -118,7 +118,7 @@ class MemberSleepSoundDeviceTest {
     @Test
     fun keepsPlayingWhenTheWebViewItselfPlaysAudibleMedia() {
         startNight(SleepSound.WHITE_NOISE)
-        val display = device.launch(WallActivity::class.java)
+        val display = device.launch(WallDisplayActivity::class.java)
         assertTrue(device.waitUntil(10_000, ::sleepPlaying))
         assertEquals(1, mediaPlayers())
         assertTrue(device.waitFor(display) { webView(it)?.url?.endsWith("/members/3") == true })
@@ -147,7 +147,7 @@ class MemberSleepSoundDeviceTest {
     @Test
     fun settingChangesSwapOrReleaseTheSound() {
         startNight(SleepSound.WHITE_NOISE)
-        device.launch(WallActivity::class.java)
+        device.launch(WallDisplayActivity::class.java)
         assertTrue(device.waitUntil(10_000, ::sleepPlaying))
 
         save(settings.memberSettings.copy(sleepVolume = 10))
@@ -187,7 +187,7 @@ class MemberSleepSoundDeviceTest {
     fun comesBackAfterAudioserverRestarts() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("audioserverRestart") == "1")
         startNight(SleepSound.RAIN)
-        device.launch(WallActivity::class.java)
+        device.launch(WallDisplayActivity::class.java)
         device.shell("input keyevent KEYCODE_SLEEP")
         assertTrue(device.waitUntil(10_000, ::sleepPlaying))
         val before = device.shell("pidof audioserver").trim()
@@ -208,7 +208,7 @@ class MemberSleepSoundDeviceTest {
         val minutes = InstrumentationRegistry.getArguments().getString("soakMinutes")?.toIntOrNull() ?: 0
         assumeTrue("Run with -e soakMinutes N", minutes > 0)
         startNight(SleepSound.RAIN)
-        device.launch(WallActivity::class.java)
+        device.launch(WallDisplayActivity::class.java)
         assertTrue(device.waitUntil(10_000, ::sleepPlaying))
         device.shell("input keyevent KEYCODE_SLEEP")
         Log.i(HARDWARE_CHECK, "Soak start: ${memory()}")

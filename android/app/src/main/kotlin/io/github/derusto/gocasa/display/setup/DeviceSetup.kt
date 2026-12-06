@@ -21,7 +21,8 @@ import io.github.derusto.gocasa.display.WallSettings
 /** Reads what each setup step needs from the device, and opens the system screen that grants it. */
 internal object DeviceSetup {
     const val REQUEST_STEP = 7
-    private const val HOME_ALIAS = "io.github.derusto.gocasa.display.HomeAlias"
+    // Keep the old activity component name so Android 9's saved Home preference survives upgrades.
+    private const val HOME_ALIAS = "io.github.derusto.gocasa.display.WallActivity"
 
     fun status(context: Context) = SetupStatus(
         serverSaved = WallSettings(context).savedServer != null,

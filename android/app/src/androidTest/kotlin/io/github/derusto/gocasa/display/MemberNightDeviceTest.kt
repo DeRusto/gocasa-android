@@ -136,7 +136,7 @@ class MemberNightDeviceTest {
         assertMemberPage(display)
 
         device.finishAll()
-        val reopened = device.launch(WallActivity::class.java)
+        val reopened = device.launch(WallDisplayActivity::class.java)
         assertMemberPage(reopened)
         assertEquals(MemberScreen.DAY, settings.resolveMemberNight(Instant.now()).screen)
     }
@@ -239,7 +239,7 @@ class MemberNightDeviceTest {
             assertTrue(device.waitFor(display, 80_000) { device.shownText(it, "Good morning!") })
             val wakeAtSecond = (SystemClock.elapsedRealtime() - recordingStarted) / 1_000f
             Log.i("GA27Sunrise", "Wake appeared at ${wakeAtSecond}s in the device recording")
-            val awake = checkNotNull(device.waitForResumed(WallActivity::class.java))
+            val awake = checkNotNull(device.waitForResumed(WallDisplayActivity::class.java))
             assertTrue(device.waitFor(awake) { device.shownText(it, "Tap anywhere to stop alarm") })
             assertFullyVisible(awake, "Good morning!")
             assertFullyVisible(awake, "Tap anywhere to stop alarm")
@@ -261,9 +261,9 @@ class MemberNightDeviceTest {
             device.screenshot("ga27-alarm", expectedBackground = 0xFF226345.toInt())
             device.instrumentation.runOnMainSync { awake.recreate() }
             assertTrue("Activity recreation should produce a new instance", device.waitUntil(10_000) {
-                device.resumed()?.let { it is WallActivity && it !== awake } == true
+                device.resumed()?.let { it is WallDisplayActivity && it !== awake } == true
             })
-            val recreated = checkNotNull(device.waitForResumed(WallActivity::class.java))
+            val recreated = checkNotNull(device.waitForResumed(WallDisplayActivity::class.java))
             assertTrue(device.waitFor(recreated) { device.shownText(it, "Tap anywhere to stop alarm") })
             val recreatedSun = checkNotNull(device.find(recreated.window.decorView) { it is MemberNightDisplay.SunriseView }) as MemberNightDisplay.SunriseView
             assertTrue("Good morning should play the sunrise again after Activity recreation", device.waitUntil(3_000) { recreatedSun.isRising })
@@ -371,7 +371,7 @@ class MemberNightDeviceTest {
         }
         server.down = true
         assertTrue("Silent Wake time should light the screen", device.waitUntil(80_000) { power.isInteractive })
-        val awake = checkNotNull(device.waitForResumed(WallActivity::class.java))
+        val awake = checkNotNull(device.waitForResumed(WallDisplayActivity::class.java))
         assertTrue(device.waitFor(awake) { device.shownText(it, "Good morning!") })
         assertEquals(1f, brightness(awake), 0f)
         device.screenshot("ga17-wake-after-lock", expectedBackground = 0xFF226345.toInt())
@@ -413,7 +413,7 @@ class MemberNightDeviceTest {
             TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
             val wake = LocalTime.now().truncatedTo(ChronoUnit.MINUTES).plusMinutes(55)
             scheduleBoth(MemberSchedule(bedtime = wake.minusHours(10), wakeTime = wake))
-            val display = device.launch(WallActivity::class.java)
+            val display = device.launch(WallDisplayActivity::class.java)
             assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
             device.shell("input keyevent KEYCODE_SLEEP")
             assertTrue(device.waitUntil(5_000) { !power.isInteractive })
@@ -430,7 +430,7 @@ class MemberNightDeviceTest {
         }
     }
 
-    private fun launchWithMemberPage(): WallActivity = device.launch(WallActivity::class.java).also(::assertMemberPage)
+    private fun launchWithMemberPage(): WallDisplayActivity = device.launch(WallDisplayActivity::class.java).also(::assertMemberPage)
 
     private fun assertMemberPage(activity: Activity) {
         assertTrue(device.waitFor(activity) { webView(it)?.isShown == true && webView(it)?.url?.endsWith("/members/3") == true })

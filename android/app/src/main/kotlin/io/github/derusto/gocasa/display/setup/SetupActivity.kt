@@ -16,7 +16,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.R
-import io.github.derusto.gocasa.display.WallActivity
+import io.github.derusto.gocasa.display.WallDisplayActivity
 import io.github.derusto.gocasa.display.WallSettings
 
 /**
@@ -236,7 +236,7 @@ class SetupActivity : Activity() {
 
     private fun openWall() {
         if (!singleStep) settings.setupFinished = true
-        startActivity(Intent(this, WallActivity::class.java))
+        startActivity(Intent(this, WallDisplayActivity::class.java))
         finish()
     }
 

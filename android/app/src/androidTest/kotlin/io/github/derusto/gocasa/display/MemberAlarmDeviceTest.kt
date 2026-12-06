@@ -66,7 +66,7 @@ class MemberAlarmDeviceTest {
 
     @Test
     fun scheduledAlarmWakesScreenOfflineAndTapStopsPlayback() {
-        val display = device.launch(WallActivity::class.java)
+        val display = device.launch(WallDisplayActivity::class.java)
         val mediaVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         val alarmVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
         server.down = true
@@ -94,7 +94,7 @@ class MemberAlarmDeviceTest {
         // GoCasa's pages set their own background; WebView's own is black.
         server.pageScript = """document.body.style.background = "#fff""""
         scheduleWake(alarm = true)
-        val display = device.launch(WallActivity::class.java)
+        val display = device.launch(WallDisplayActivity::class.java)
         assertTrue(device.waitFor(display) { device.shownText(it, "End Night screen") })
         device.shell("input keyevent KEYCODE_POWER")
         assertTrue(device.waitUntil(5_000) { !power.isInteractive })
@@ -115,7 +115,7 @@ class MemberAlarmDeviceTest {
 
     @Test
     fun disabledAlarmStillShowsWakeAndIgnoresTheOtherSchedulesToggle() {
-        val display = device.launch(WallActivity::class.java)
+        val display = device.launch(WallDisplayActivity::class.java)
         val wake = nextWake()
         val disabled = schedule(wake.toLocalTime(), alarm = false)
         val enabled = disabled.copy(alarm = true)
@@ -130,7 +130,7 @@ class MemberAlarmDeviceTest {
 
     @Test
     fun changedWakeRejectsStaleDeliveryAndDisablingStopsTheCurrentAlarm() {
-        val display = device.launch(WallActivity::class.java)
+        val display = device.launch(WallDisplayActivity::class.java)
         val oldWake = Instant.now().truncatedTo(ChronoUnit.MINUTES).minusSeconds(120)
         val wake = oldWake.plusSeconds(60)
         val zone = ZoneId.systemDefault()
@@ -154,7 +154,7 @@ class MemberAlarmDeviceTest {
 
     @Test
     fun replacingTomorrowKeepsTheDueAlarmUntilAndroidDeliversIt() {
-        val display = device.launch(WallActivity::class.java)
+        val display = device.launch(WallDisplayActivity::class.java)
         val wake = scheduleWake(alarm = true)
         val original = alarms.nextAlarmClock
         val delivery = wake + 10_000
@@ -175,7 +175,7 @@ class MemberAlarmDeviceTest {
         val wake = Instant.now().truncatedTo(ChronoUnit.MINUTES).minusSeconds(60)
         val current = schedule(wake.atZone(ZoneId.systemDefault()).toLocalTime(), alarm = true)
         save(MemberSettings(current, current))
-        val display = device.launch(WallActivity::class.java)
+        val display = device.launch(WallDisplayActivity::class.java)
         device.instrumentation.runOnMainSync {
             // Keep delivery and tap in the same main-thread turn so the service is still queued.
             receiveWake(wake)
@@ -195,7 +195,7 @@ class MemberAlarmDeviceTest {
         val zone = ZoneId.systemDefault()
         val current = schedule(wake.atZone(zone).toLocalTime(), alarm = true)
         save(MemberSettings(current, current))
-        val display = device.launch(WallActivity::class.java)
+        val display = device.launch(WallDisplayActivity::class.java)
         deliverWake(wake)
         assertTrue(device.waitFor(display) { device.shownText(it, context.getString(R.string.member_alarm_stop)) })
         val changed = current.copy(bedtime = wake.plusSeconds(60).atZone(zone).toLocalTime())
@@ -208,7 +208,7 @@ class MemberAlarmDeviceTest {
     fun alarmStopsAfterFiveMinutesAndWakeScreenCanStillBeDismissed() {
         val canLock = DeviceSetup.isDeviceAdmin(context)
         val wake = scheduleWake(alarm = true, nightLight = !canLock)
-        val display = device.launch(WallActivity::class.java)
+        val display = device.launch(WallDisplayActivity::class.java)
         if (canLock) {
             assertTrue("Member Night should turn the display off with device admin", device.waitUntil(10_000) { !power.isInteractive })
         }
@@ -278,7 +278,7 @@ class MemberAlarmDeviceTest {
             val wake = LocalTime.now().plusMinutes(59).truncatedTo(ChronoUnit.MINUTES)
             val enabled = schedule(wake, alarm = true)
             save(MemberSettings(enabled, enabled))
-            val display = device.launch(WallActivity::class.java)
+            val display = device.launch(WallDisplayActivity::class.java)
             assertFalse(alarmPlaying())
 
             val timezoneChanged = Intent(Intent.ACTION_TIMEZONE_CHANGED)
@@ -297,7 +297,7 @@ class MemberAlarmDeviceTest {
         }
     }
 
-    private fun tapCenter(display: WallActivity) {
+    private fun tapCenter(display: WallDisplayActivity) {
         val metrics = display.resources.displayMetrics
         device.shell("input tap ${metrics.widthPixels / 2} ${metrics.heightPixels / 2}")
     }

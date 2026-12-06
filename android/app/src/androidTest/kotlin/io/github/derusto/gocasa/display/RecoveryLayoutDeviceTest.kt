@@ -61,7 +61,7 @@ class RecoveryLayoutDeviceTest {
     fun loadingPageHasAVisibleProgressCueAndHighContrastCopy() {
         server.memberPageResponseGate = CountDownLatch(1)
         settings.showMember(3)
-        val activity = device.launch(WallActivity::class.java)
+        val activity = device.launch(WallDisplayActivity::class.java)
         assertTrue("Member page request started", server.memberPageRequested.await(15, TimeUnit.SECONDS))
         assertTrue("loading text and progress are visible", device.waitFor(activity) { root ->
             device.find(root) { it is TextView && it.text == "Loading Member page…" }?.isShown == true &&
@@ -78,7 +78,7 @@ class RecoveryLayoutDeviceTest {
     fun unavailableCopyUsesANarrowMeasureAndNamesThePinRequirement() {
         server.miaAvailable = false
         settings.showMember(3)
-        val activity = device.launch(WallActivity::class.java)
+        val activity = device.launch(WallDisplayActivity::class.java)
         val expected = "This Member page isn't available. Ask an Admin to choose another Member. An Admin PIN is required."
         assertTrue("unavailable message shown", device.waitFor(activity, 15_000) { root ->
             device.find(root) { it is TextView && it.text == expected }?.isShown == true
@@ -99,7 +99,7 @@ class RecoveryLayoutDeviceTest {
     @Test
     fun memberRetryBannerDoesNotOverlapThePageAndKeepsA48DpAction() {
         settings.showMember(3)
-        val activity = device.launch(WallActivity::class.java)
+        val activity = device.launch(WallDisplayActivity::class.java)
         assertTrue("Member page requested", server.memberPageRequested.await(15, TimeUnit.SECONDS))
         assertTrue("Member page committed", device.waitFor(activity, 10_000) { root ->
             val loading = device.find(root) { it is TextView && it.text == "Loading Member page…" }
@@ -149,7 +149,7 @@ class RecoveryLayoutDeviceTest {
         }
         assertTrue("launch release check finished", checked.await(30, TimeUnit.SECONDS))
         settings.latestRelease = LatestRelease("99.0.0", "http://127.0.0.1:1/gocasa-display-99.0.0.apk")
-        val activity = device.launch(WallActivity::class.java)
+        val activity = device.launch(WallDisplayActivity::class.java)
         assertTrue("update badge shown", device.waitFor(activity, 15_000) { root ->
             device.find(root) { it is TextView && it.text == "Display app update" }?.isShown == true
         })
