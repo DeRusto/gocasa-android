@@ -14,6 +14,7 @@ import android.widget.Switch
 import android.widget.TextView
 import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.R
+import io.github.derusto.gocasa.display.ServerPickerActivity
 import io.github.derusto.gocasa.display.WallSettings
 import io.github.derusto.gocasa.display.camerawake.CameraWakeService
 import io.github.derusto.gocasa.display.camerawake.CameraWakeStatus
@@ -48,9 +49,15 @@ class DisplaySettingsActivity : Activity() {
 
     private fun showPinGate() {
         serverUrl = settings.savedServer?.url
-        val pinGate = AdminPinGate(this, serverUrl?.let(::GoCasaApi), ::unlock, ::finish)
+        val pinGate = AdminPinGate(this, serverUrl?.let(::GoCasaApi), ::unlock, ::finish, onChangeServer = ::changeServer)
         gate = pinGate
         setContentView(pinGate.view)
+    }
+
+    /** The picker opens the display on the new server, which then needs its own PIN here. */
+    private fun changeServer() {
+        startActivity(Intent(this, ServerPickerActivity::class.java))
+        finish()
     }
 
     private fun unlock() {

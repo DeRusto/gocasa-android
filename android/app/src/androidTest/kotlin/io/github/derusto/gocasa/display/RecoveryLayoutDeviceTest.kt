@@ -16,6 +16,7 @@ import io.github.derusto.gocasa.display.update.UpdateChecks
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -97,7 +98,7 @@ class RecoveryLayoutDeviceTest {
     }
 
     @Test
-    fun memberRetryBannerDoesNotOverlapThePageAndKeepsA48DpAction() {
+    fun memberRetryBannerDoesNotOverlapThePageAndOffersNoServerChange() {
         settings.showMember(3)
         val activity = device.launch(WallDisplayActivity::class.java)
         assertTrue("Member page requested", server.memberPageRequested.await(15, TimeUnit.SECONDS))
@@ -117,7 +118,7 @@ class RecoveryLayoutDeviceTest {
 
         var pageBottom = 0
         var bannerTop = 0
-        var actionHeight = 0
+        var changeServerShown = true
         device.instrumentation.runOnMainSync {
             val root = activity.window.decorView
             val page = device.find(root) { it is WebView }!!
@@ -131,12 +132,10 @@ class RecoveryLayoutDeviceTest {
             banner.getLocationInWindow(bannerLocation)
             pageBottom = pageLocation[1] + page.height
             bannerTop = bannerLocation[1]
-            actionHeight = (device.find(root) {
-                it is Button && it.isShown && it.text == "Change server"
-            } as Button).height
+            changeServerShown = device.find(root) { it is Button && it.isShown && it.text == "Change server" } != null
         }
         assertTrue("banner starts after the page ends ($pageBottom >= $bannerTop)", bannerTop >= pageBottom)
-        assertTrue("Change server has a 48 dp hit area ($actionHeight px)", actionHeight >= activity.dp(48))
+        assertFalse("the banner offers no ungated Change server", changeServerShown)
     }
 
     @Test
