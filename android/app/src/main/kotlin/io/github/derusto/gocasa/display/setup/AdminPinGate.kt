@@ -126,6 +126,7 @@ internal class AdminPinGate(
 
     private fun showEntry(show: Boolean) {
         entry.shown(show)
+        people.shown(show && admins.size > 1)
         keypad.shown(show)
         submit.shown(show)
     }
@@ -149,6 +150,10 @@ internal class AdminPinGate(
                 people.adapter = ArrayAdapter(
                     context, android.R.layout.simple_spinner_item, admins.map { it.name },
                 ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+                // One Admin leaves nothing to choose: name whose PIN it is instead.
+                val single = admins.singleOrNull()
+                adminLabel.text = single?.let { context.getString(R.string.admin_pin_for, it.name) }
+                    ?: context.getString(R.string.admin_pin_admin)
                 status.text = ""
                 showEntry(true)
             }

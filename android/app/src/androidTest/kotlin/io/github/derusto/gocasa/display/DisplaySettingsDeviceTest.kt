@@ -59,8 +59,8 @@ class DisplaySettingsDeviceTest {
         settings.showMember(3)
         val screen = device.launch(DisplaySettingsActivity::class.java)
         assertLocked(screen)
-        assertTrue(device.waitFor(screen) { device.shownText(it, "Sam") })
-        assertFalse(device.waitFor(screen, 0) { device.shownText(it, "Mia") })
+        assertTrue(device.waitFor(screen) { device.shownText(it, "PIN for Sam") })
+        assertFalse(device.waitFor(screen, 0) { device.shownText(it, "Mia") || device.shownText(it, "PIN for Mia") })
         device.screenshot("admin-pin-pad")
 
         device.enterAdminPin(screen, "0000")
@@ -98,6 +98,7 @@ class DisplaySettingsDeviceTest {
     fun landscapePinPadKeepsAllControlsVisibleWhenAnAdminIsBlocked() {
         assumeTrue(device.canCheckLandscapePinPadFit())
         settings.showMember(3)
+        server.secondAdmin = true
         val screen = device.launch(DisplaySettingsActivity::class.java)
         server.pinResult = "blocked"
         device.enterAdminPin(screen)
@@ -106,6 +107,23 @@ class DisplaySettingsDeviceTest {
         device.clickButton(screen, "1")
 
         device.assertPinPadFits("Unlock settings", blocked) { screen.window.decorView }
+    }
+
+    @Test
+    fun oneAdminNeedsNoAdminChooser() {
+        val screen = device.launch(DisplaySettingsActivity::class.java)
+        assertTrue(device.waitFor(screen) { device.shownText(it, "PIN for Sam") })
+        assertFalse(device.waitFor(screen, 0) { device.find(it) { view -> view is Spinner && view.isShown } != null })
+        device.enterAdminPin(screen)
+        assertTrue(device.waitFor(screen) { device.shownText(it, "Display mode") })
+    }
+
+    @Test
+    fun twoAdminsChooseWhosePinWithTheAdminChooser() {
+        server.secondAdmin = true
+        val screen = device.launch(DisplaySettingsActivity::class.java)
+        assertTrue(device.waitFor(screen) { device.find(it) { view -> view is Spinner && view.isShown } != null })
+        assertTrue(device.shownText(screen.window.decorView, "Admin"))
     }
 
     @Test
