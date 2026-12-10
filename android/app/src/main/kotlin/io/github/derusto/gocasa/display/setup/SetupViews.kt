@@ -46,6 +46,13 @@ internal val DisplayMode.settingsHoldHint: Int
         DisplayMode.MEMBER -> R.string.settings_hold_member
     }
 
+/** How to reach Display settings once this mode is on, said before switching to it. */
+internal val DisplayMode.afterSwitchHint: Int
+    get() = when (this) {
+        DisplayMode.WALL -> R.string.settings_after_switch_wall
+        DisplayMode.MEMBER -> R.string.settings_after_switch_member
+    }
+
 /** What the person calls this device's display, for words shared by both modes. */
 internal val DisplayMode.displayName: Int
     get() = when (this) {

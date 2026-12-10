@@ -234,16 +234,17 @@ class DisplaySettingsDeviceTest {
         assertTrue(device.waitFor(wallSettings) { device.shownText(it, "Display mode") })
         assertFalse(device.waitFor(wallSettings, 0) { device.shownText(it, "Bedtime and Wake time") })
         device.screenshot("display-mode-wall")
-        val wallHint = "To open Display settings, hold any corner for 5 seconds."
-        val memberHint = "To open Display settings, hold the top-left corner for 3 seconds."
-        device.clickButton(wallSettings, "Member display")
+        val wallHint = "After you switch, hold any corner for 5 seconds to open Display settings."
+        val memberHint = "After you switch, hold the top-left corner for 3 seconds to open Display settings."
+        assertTrue(device.waitFor(wallSettings, 0) { device.shownText(it, "This device is a Wall display.") })
         assertTrue(
             "Before switching, Member mode explains how to get back into Display settings",
             device.waitFor(wallSettings, 0) { device.shownText(it, memberHint) },
         )
         assertFalse(device.waitFor(wallSettings, 0) { device.shownText(it, wallHint) })
+        assertFalse("one direct action, no separate Apply", device.waitFor(wallSettings, 0) { device.shownText(it, "Apply mode") })
         device.screenshot("ga21-member-hold-hint")
-        device.clickButton(wallSettings, "Apply mode")
+        device.clickButton(wallSettings, "Switch to Member display")
         server.pageScript = """gocasaDisplay.send({type: "state", screen: "night-black", cameraWake: true});"""
         chooseMember(wallSettings, "Mia")
 
@@ -270,13 +271,13 @@ class DisplaySettingsDeviceTest {
         device.enterAdminPin(memberSettings)
         assertTrue(device.waitFor(memberSettings) { device.shownText(it, "Display mode") })
         device.screenshot("display-mode-member")
-        device.clickButton(memberSettings, "Wall display")
+        assertTrue(device.waitFor(memberSettings, 0) { device.shownText(it, "This device is a Member display.") })
         assertTrue(
             "Before switching back, Wall mode explains its own hold",
             device.waitFor(memberSettings, 0) { device.shownText(it, wallHint) },
         )
         server.pageScript = """gocasaDisplay.send({type: "state", screen: "awake", cameraWake: true});"""
-        device.clickButton(memberSettings, "Apply mode")
+        device.clickButton(memberSettings, "Switch to Wall display")
 
         assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallDisplayActivity && it !== relaunched } == true })
         assertTrue(device.waitFor(device.resumed()!!) { device.find(it) { view -> view is WebView } != null })
@@ -285,6 +286,27 @@ class DisplaySettingsDeviceTest {
         assertEquals(31.0, settings.wakeSensitivity, 0.0)
         assertFalse(settings.realOff)
         assertEquals(2, server.pinChecks)
+    }
+
+    @Test
+    fun instantChangesConfirmTheyWereSaved() {
+        val wallSettings = device.launch(DisplaySettingsActivity::class.java)
+        device.enterAdminPin(wallSettings)
+        assertTrue(device.waitFor(wallSettings) { device.shownText(it, "Display mode") })
+        assertFalse(device.waitFor(wallSettings, 0) { device.shownText(it, "Saved") })
+        scrollTo(wallSettings, "Night mode black screen")
+        device.clickButton(wallSettings, if (settings.realOff) "Black overlay (screen stays on, at lowest brightness)" else "Real off (screen turns off)")
+        assertTrue("an instant change says it was saved", device.waitFor(wallSettings, 2_000) { device.shownText(it, "Saved") })
+        device.screenshot("settings-saved")
+        assertTrue("the confirmation goes away by itself", device.waitFor(wallSettings, 5_000) { !device.shownText(it, "Saved") })
+        device.finishAll()
+
+        settings.showMember(3)
+        val memberSettings = device.launch(DisplaySettingsActivity::class.java)
+        device.enterAdminPin(memberSettings)
+        assertTrue(device.waitFor(memberSettings) { device.shownText(it, "Bedtime and Wake time") })
+        toggle(memberSettings, "Night light")
+        assertTrue(device.waitFor(memberSettings, 2_000) { device.shownText(it, "Saved") })
     }
 
     @Test
