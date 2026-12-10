@@ -10,7 +10,6 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.view.Gravity
 import android.widget.ScrollView
-import android.widget.Space
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -32,6 +31,7 @@ class SetupActivity : Activity() {
 
     private lateinit var main: LinearLayout
     private lateinit var nav: LinearLayout
+    private lateinit var progress: TextView
     private lateinit var title: TextView
     private lateinit var body: TextView
     private lateinit var loss: TextView
@@ -91,7 +91,8 @@ class SetupActivity : Activity() {
         nav = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             back = button(R.string.setup_back, roomy = true, minWidth = NAV_MIN_WIDTH_DP) { goBack() }
-            addView(Space(context), LinearLayout.LayoutParams(0, 0, 1f))
+            // Between Back and Next, where it costs the short landscape screen no height.
+            progress = text(size = 16f, top = 0, params = fillWidth()).apply { gravity = Gravity.CENTER }
             next = button(R.string.setup_next, roomy = true, minWidth = NAV_MIN_WIDTH_DP) { goNext() }
         }
         addView(
@@ -140,6 +141,9 @@ class SetupActivity : Activity() {
         val step = screen.step
         val done = step != null && setupStatus.isDone(step)
         val display = getString(settings.displayMode.displayName)
+        // Only the steps of the whole flow count; Welcome, Done and a single reopened step don't.
+        progress.shown(step != null && !singleStep)
+        step?.let { progress.text = getString(R.string.setup_progress, it.ordinal + 1, SetupStep.entries.size) }
         // Welcome and Done have little to say: centre them rather than leave the screen's lower half empty.
         main.gravity = if (step == null) Gravity.CENTER_VERTICAL else Gravity.TOP
         when (screen) {

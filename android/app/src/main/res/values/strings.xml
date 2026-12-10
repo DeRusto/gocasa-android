@@ -54,6 +54,7 @@
     <string name="setup_done_body">Your display is ready. %1$s</string>
     <string name="setup_open_wall">Open the Wall display</string>
     <string name="setup_open_member">Open the Member display</string>
+    <string name="setup_progress">Step %1$d of %2$d</string>
     <string name="setup_next">Next</string>
     <string name="setup_skip">Skip</string>
     <string name="setup_back">Back</string>
