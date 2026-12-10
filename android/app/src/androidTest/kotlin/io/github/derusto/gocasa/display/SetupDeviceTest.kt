@@ -168,12 +168,15 @@ class SetupDeviceTest {
         val displaySettings = device.waitForResumed(DisplaySettingsActivity::class.java, 5_000)!!
         device.enterAdminPin(displaySettings)
         assertTrue(device.waitFor(displaySettings) { device.shownText(it, "Display mode") })
-        for (text in listOf("Server", "Home app", "Screen off (device admin)", "Camera", "Screen lock", "Wake sensitivity",
+        for (text in listOf("Server", "Home app", "Screen off", "Camera", "Screen lock", "Wake sensitivity",
             "Night mode black screen", "Version ${BuildConfig.VERSION_NAME}")) {
             assertTrue(text, shown(displaySettings, text))
         }
         assertTrue(button(displaySettings, "Change server").isShown)
         assertTrue("device admin is missing, so it has a Fix", button(displaySettings, "Fix").isShown)
+        // Each step's status says its state, not a button word.
+        for (status in listOf("Set", "Allowed", "Skipped")) assertTrue(status, shown(displaySettings, status))
+        assertFalse(shown(displaySettings, "Done"))
 
         // The motion line follows the camera's live score.
         assertTrue("live score", device.waitFor(displaySettings, 20_000) { root ->

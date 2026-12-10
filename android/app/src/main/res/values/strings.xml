@@ -120,10 +120,13 @@
     <string name="settings_home_launcher">Act as the home screen</string>
     <string name="settings_home_launcher_off_warning">GoCasa won’t come back on its own after a reboot or Home press.</string>
     <string name="settings_home_kiosk">Kiosk Satellite is set to act as the home screen. In Kiosk Satellite, open Settings &gt; Home Launcher and turn off Act as the home screen.</string>
-    <string name="settings_step_admin">Screen off (device admin)</string>
+    <string name="settings_step_admin">Screen off</string>
     <string name="settings_step_camera">Camera</string>
     <string name="settings_step_lock">Screen lock</string>
-    <string name="settings_ok">Done</string>
+    <string name="settings_status_connected">Connected</string>
+    <string name="settings_status_set">Set</string>
+    <string name="settings_status_allowed">Allowed</string>
+    <string name="settings_status_lock_none">None</string>
     <string name="settings_missing">Missing</string>
     <string name="settings_skipped">Skipped</string>
     <string name="settings_lock_set">Set: a wake shows the lock screen</string>
