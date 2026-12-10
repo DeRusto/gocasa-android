@@ -1,5 +1,6 @@
 package io.github.derusto.gocasa.display
 
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -30,6 +31,25 @@ class MemberNightScheduleTest {
         assertEquals(MemberScreen.DAY, schedule.state(sundayBedtime.minusMillis(1)).screen)
         assertEquals(MemberScreen.NIGHT, schedule.state(sundayBedtime).screen)
         assertEquals(mondayWake, schedule.state(sundayBedtime).nextWake)
+    }
+
+    @Test
+    fun aFridayAndSaturdayWeekendUsesTheWeekendScheduleOnThoseDays() {
+        val fridaySaturday = MemberNightSchedule(
+            settings.copy(weekendDays = setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY)),
+            utc,
+        )
+        // Thursday is a weekday; Friday and Saturday use the weekend times; Sunday is a weekday again.
+        assertEquals(at("2026-12-03T20:00:00Z"), fridaySaturday.next(at("2026-12-03T12:00:00Z"), MemberScreen.NIGHT))
+        assertEquals(at("2026-12-04T22:00:00Z"), fridaySaturday.next(at("2026-12-04T12:00:00Z"), MemberScreen.NIGHT))
+        assertEquals(at("2026-12-05T09:00:00Z"), fridaySaturday.next(at("2026-12-05T00:00:00Z"), MemberScreen.WAKE))
+        assertEquals(at("2026-12-06T07:00:00Z"), fridaySaturday.next(at("2026-12-06T00:00:00Z"), MemberScreen.WAKE))
+    }
+
+    @Test
+    fun withNoWeekendDaysEveryDayUsesTheWeekdaySchedule() {
+        val everyDay = MemberNightSchedule(settings.copy(weekendDays = emptySet()), utc)
+        assertEquals(at("2026-12-05T07:00:00Z"), everyDay.next(at("2026-12-05T00:00:00Z"), MemberScreen.WAKE))
     }
 
     @Test

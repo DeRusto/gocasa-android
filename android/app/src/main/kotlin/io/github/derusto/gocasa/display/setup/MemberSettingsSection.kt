@@ -28,18 +28,21 @@ internal class MemberSettingsSection(
 ) {
     private var timePicker: TimePickerDialog? = null
     private val preview = VolumePreview(activity, settings)
+    private val days = ScheduleDays(activity, { settings.memberSettings.weekendDays }) { weekendDays ->
+        saveSettings(settings.memberSettings.copy(weekendDays = weekendDays))
+    }
 
     fun addTo(parent: LinearLayout) = with(parent) {
         val saved = settings.memberSettings
         sectionTitle(R.string.member_settings_title)
         columns(
             left = {
-                schedule(R.string.member_weekdays, saved.weekday) { weekday ->
+                schedule(R.string.member_weekdays, weekendGroup = false, saved.weekday) { weekday ->
                     saveSettings(settings.memberSettings.copy(weekday = weekday))
                 }
             },
             right = {
-                schedule(R.string.member_weekends, saved.weekend) { weekend ->
+                schedule(R.string.member_weekends, weekendGroup = true, saved.weekend) { weekend ->
                     saveSettings(settings.memberSettings.copy(weekend = weekend))
                 }
             },
@@ -71,8 +74,10 @@ internal class MemberSettingsSection(
         timePicker = null
     }
 
-    private fun LinearLayout.schedule(title: Int, initial: MemberSchedule, save: (MemberSchedule) -> Unit) {
+    /** One schedule group: its heading, its days, then its times and alarm. */
+    private fun LinearLayout.schedule(title: Int, weekendGroup: Boolean, initial: MemberSchedule, save: (MemberSchedule) -> Unit) {
         text(size = 18f, top = 12, value = context.getString(title))
+        days.addTo(this, title, weekendGroup)
         var schedule = initial
         timeButton(title, R.string.member_bedtime, initial.bedtime) { time ->
             schedule = schedule.copy(bedtime = time)

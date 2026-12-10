@@ -1,6 +1,5 @@
 package io.github.derusto.gocasa.display
 
-import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -17,10 +16,8 @@ internal data class MemberNightState(
 
 /** Each time belongs to the local date on which it occurs, even across a weekend or DST change. */
 internal class MemberNightSchedule(private val settings: MemberSettings, private val zone: ZoneId) {
-    private fun scheduleFor(date: LocalDate) = when (date.dayOfWeek) {
-        DayOfWeek.SATURDAY, DayOfWeek.SUNDAY -> settings.weekend
-        else -> settings.weekday
-    }
+    private fun scheduleFor(date: LocalDate) =
+        if (date.dayOfWeek in settings.weekendDays) settings.weekend else settings.weekday
 
     fun wakeAlarmEnabled(at: Instant) = scheduleFor(at.atZone(zone).toLocalDate()).alarm
 
