@@ -4,6 +4,7 @@ import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.text.format.DateFormat
 import android.view.View
@@ -213,6 +214,23 @@ class DisplaySettingsDeviceTest {
         device.screenshot("member-sleep-options")
         assertEquals(expected, WallSettings(context).memberSettings)
         assertEquals(2, server.pinChecks)
+    }
+
+    @Test
+    fun wallCornerHoldSurvivesACameraWakeDuringTheHold() {
+        val wall = launchDisplay()
+        assertTrue(device.waitFor(wall) { device.find(it) { view -> view is WebView } != null })
+        // Camera wake launches the Wall even when it is already in front; someone holding a corner is moving.
+        val wake = Thread {
+            Thread.sleep(2_000)
+            context.startActivity(
+                Intent(context, WallDisplayActivity::class.java)
+                    .setAction(WallDisplayActivity.ACTION_CAMERA_WAKE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.apply { start() }
+        assertLocked(openWithCornerHold())
+        wake.join()
     }
 
     @Test

@@ -4,6 +4,7 @@ import android.view.View
 import android.webkit.WebView
 import android.widget.Button
 import io.github.derusto.gocasa.display.server.SavedServer
+import io.github.derusto.gocasa.display.server.ServerDiscovery
 import java.net.ServerSocket
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -27,6 +28,8 @@ class ServerDiscoveryDeviceTest {
         // These tests are about the Wall after setup, so setup mustn't open over it.
         settings.setupFinished = true
         device.holdHomeRole()
+        // Stand-in servers only: a real GoCasa on this network must not show up in the picker.
+        ServerDiscovery.serviceType = TEST_SERVICE_TYPE
     }
 
     @After
@@ -34,6 +37,7 @@ class ServerDiscoveryDeviceTest {
         device.finishAll()
         servers.forEach(FakeGoCasa::close)
         settings.savedServer = null
+        ServerDiscovery.serviceType = REAL_SERVICE_TYPE
     }
 
     @Test
@@ -119,4 +123,9 @@ class ServerDiscoveryDeviceTest {
     private fun unusedPort() = ServerSocket(0).use { it.localPort }
 
     private fun screenshot(name: String) = device.screenshot(name)
+
+    private companion object {
+        const val REAL_SERVICE_TYPE = "_gocasa._tcp"
+        const val TEST_SERVICE_TYPE = "_gocasatest._tcp"
+    }
 }

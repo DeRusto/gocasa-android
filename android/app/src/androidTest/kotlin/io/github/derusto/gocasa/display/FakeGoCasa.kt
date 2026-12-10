@@ -3,6 +3,7 @@ package io.github.derusto.gocasa.display
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import io.github.derusto.gocasa.display.server.ServerDiscovery
 import java.io.Closeable
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
@@ -13,7 +14,7 @@ import org.json.JSONObject
 
 /**
  * A stand-in GoCasa on this device: answers `/healthz` and serves a page naming itself, and
- * optionally advertises `_gocasa._tcp` with NsdManager under [requestedName].
+ * optionally advertises [ServerDiscovery.serviceType] with NsdManager under [requestedName].
  */
 internal class FakeGoCasa(context: Context, requestedName: String, ver: String? = null) : Closeable {
     private val socket = ServerSocket(0)
@@ -59,7 +60,7 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String? 
         if (ver != null) {
             val info = NsdServiceInfo().apply {
                 serviceName = requestedName
-                serviceType = "_gocasa._tcp"
+                serviceType = ServerDiscovery.serviceType
                 port = socket.localPort
                 setAttribute("txtvers", "1")
                 setAttribute("ver", ver)
