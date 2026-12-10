@@ -4,6 +4,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 
 /**
@@ -73,9 +74,14 @@ internal class AudioTrackSleepSound(
                     level = if (level < goal) minOf(goal, level + step) else maxOf(goal, level - step)
                     block[i] = (block[i] * level).toInt().toShort()
                 }
-                val written = track.write(block, 0, block.size, AudioTrack.WRITE_BLOCKING)
-                if (written < 0) {
-                    Log.w(TAG, "Sleep sound write failed: $written")
+                val written = writeAll(
+                    block.size,
+                    stallMillis = { if (releasing) RELEASE_STALL_MS else STALL_MS },
+                    now = SystemClock::elapsedRealtime,
+                    wait = Thread::sleep,
+                ) { offset, length -> track.write(block, offset, length, AudioTrack.WRITE_NON_BLOCKING) }
+                if (!written) {
+                    Log.w(TAG, "Sleep sound write failed or the output stalled")
                     failed = true
                     break
                 }
@@ -104,5 +110,40 @@ internal class AudioTrackSleepSound(
         // Full scale in four seconds up, half a second down.
         const val FADE_IN_STEP = 1f / (SleepSoundSynth.SAMPLE_RATE * 4)
         const val FADE_OUT_STEP = 1f / (SleepSoundSynth.SAMPLE_RATE / 2)
+        // A sink that takes nothing this long has hung: fail so the player opens a fresh track.
+        const val STALL_MS = 5_000L
+        // Releasing, a hung sink mustn't keep the track: give up sooner.
+        const val RELEASE_STALL_MS = 500L
     }
 }
+
+/**
+ * Writes all [size] samples through [write], which may take fewer than asked, or none while the
+ * output is full. Returns false on an error from [write], or when it takes nothing for
+ * [stallMillis]: a blocking write would wait for ever on a hung output and never be released.
+ */
+internal fun writeAll(
+    size: Int,
+    stallMillis: () -> Long,
+    now: () -> Long,
+    wait: (Long) -> Unit,
+    write: (offset: Int, length: Int) -> Int,
+): Boolean {
+    var offset = 0
+    var lastProgress = now()
+    while (offset < size) {
+        val written = write(offset, size - offset)
+        if (written < 0) return false
+        if (written > 0) {
+            offset += written
+            lastProgress = now()
+        } else {
+            if (now() - lastProgress >= stallMillis()) return false
+            wait(RETRY_WAIT_MS)
+        }
+    }
+    return true
+}
+
+/** How long to wait for room in a full output: under half a 50 ms block, so the buffer never runs dry. */
+private const val RETRY_WAIT_MS = 20L

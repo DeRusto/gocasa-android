@@ -302,8 +302,7 @@ class MemberAlarmDeviceTest {
         device.shell("input tap ${metrics.widthPixels / 2} ${metrics.heightPixels / 2}")
     }
 
-    private fun nextWake(): ZonedDateTime =
-        ZonedDateTime.now().plusSeconds(20).truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
+    private fun nextWake(): ZonedDateTime = minuteSoon(leadSeconds = 20)
 
     private fun scheduleWake(alarm: Boolean, nightLight: Boolean = true): Long {
         val wake = nextWake()

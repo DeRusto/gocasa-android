@@ -19,7 +19,9 @@ import io.github.derusto.gocasa.display.setup.dp
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import java.io.File
+import java.time.Duration
 import java.time.LocalTime
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 /** Launching, waiting, finding views and screenshots, shared by the device tests. */
@@ -174,6 +176,18 @@ internal class DeviceTestSupport {
             capture.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
+}
+
+/**
+ * The start of a minute just ahead, at least [leadSeconds] away, for tests that wait for a scheduled
+ * time. Within 5 minutes of midnight it first waits until just after it, so the time and the few
+ * minutes after it that a test schedules all fall on one date.
+ */
+internal fun minuteSoon(leadSeconds: Long): ZonedDateTime {
+    val now = ZonedDateTime.now()
+    val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(now.zone))
+    if (untilMidnight < Duration.ofMinutes(5)) Thread.sleep(untilMidnight.toMillis() + 1_000)
+    return ZonedDateTime.now().plusSeconds(leadSeconds).truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
 }
 
 /** A fixture that shows the Member page at any hour the device tests run. */

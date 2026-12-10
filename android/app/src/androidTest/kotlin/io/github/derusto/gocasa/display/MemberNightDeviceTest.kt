@@ -217,6 +217,32 @@ class MemberNightDeviceTest {
     }
 
     @Test
+    fun goodMorningTextGrowsWithTheFontScaleAndStaysOnScreen() {
+        // Wake time a minute ago: the display opens on Good morning.
+        val now = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
+        scheduleBoth(MemberSchedule(bedtime = now.minusHours(2), wakeTime = now.minusMinutes(1)))
+        val cue = "Tap anywhere to return to your page"
+        val cueSizes = listOf("1.0", "1.3", "2.0").map { scale ->
+            device.shell("settings put system font_scale $scale")
+            device.finishAll()
+            val display = device.launch(WallDisplayActivity::class.java)
+            assertTrue(device.waitFor(display) { device.shownText(it, "Good morning!") && device.shownText(it, cue) })
+            device.instrumentation.waitForIdleSync()
+            Thread.sleep(500)
+            assertFullyVisible(display, "Good morning!")
+            assertFullyVisible(display, cue)
+            device.screenshot("good-morning-font-$scale", expectedBackground = 0xFF226345.toInt())
+            var size = 0f
+            device.instrumentation.runOnMainSync {
+                size = (device.find(display.window.decorView) { it is TextView && it.text.toString() == cue } as TextView).textSize
+            }
+            size
+        }
+        assertTrue("the cue grows from 1x to 1.3x: $cueSizes", cueSizes[1] > cueSizes[0])
+        assertTrue("and again to 2x: $cueSizes", cueSizes[2] > cueSizes[1])
+    }
+
+    @Test
     fun sunrisePlaysOnWakeWithAlarmAndTapAnywhereStillDismissesIt() {
         device.shell("settings put global animator_duration_scale 1")
         device.shell("settings put system font_scale 2")
@@ -469,9 +495,7 @@ class MemberNightDeviceTest {
 
     private fun webView(root: View) = device.find(root) { it is WebView } as WebView?
 
-    private fun nextMinuteSoon(): LocalTime {
-        return LocalTime.now().plusSeconds(15).truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
-    }
+    private fun nextMinuteSoon(): LocalTime = minuteSoon(leadSeconds = 15).toLocalTime()
 
     private fun scheduleBoth(schedule: MemberSchedule) {
         device.instrumentation.runOnMainSync {
