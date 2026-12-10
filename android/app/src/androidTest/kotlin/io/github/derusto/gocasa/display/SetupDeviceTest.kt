@@ -168,7 +168,7 @@ class SetupDeviceTest {
         val displaySettings = device.waitForResumed(DisplaySettingsActivity::class.java, 5_000)!!
         device.enterAdminPin(displaySettings)
         assertTrue(device.waitFor(displaySettings) { device.shownText(it, "Display mode") })
-        for (text in listOf("Server", "Home app", "Screen off (device admin)", "Camera", "Screen lock", "Wake sensitivity",
+        for (text in listOf("Server", "Home app", "Screen off (device admin)", "Camera", "Screen lock", "Movement needed to wake",
             "Night mode black screen", "Version ${BuildConfig.VERSION_NAME}")) {
             assertTrue(text, shown(displaySettings, text))
         }
@@ -189,7 +189,7 @@ class SetupDeviceTest {
             slider.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, args)
         }
         assertEquals(30.0, settings.wakeSensitivity, 0.0)
-        assertTrue(shown(displaySettings, "Medium: wakes on clear movements"))
+        assertTrue(shown(displaySettings, "Wakes on clear movements"))
 
         click(displaySettings, "Black overlay (screen stays on, at lowest brightness)")
         assertFalse(settings.realOff)

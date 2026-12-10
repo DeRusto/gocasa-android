@@ -122,7 +122,7 @@ class DisplaySettingsDeviceTest {
         assertLocked(screen)
         device.enterAdminPin(screen)
         assertTrue(device.waitFor(screen) { device.shownText(it, "Bedtime and Wake time") })
-        assertFalse(device.waitFor(screen, 0) { device.shownText(it, "Wake sensitivity") })
+        assertFalse(device.waitFor(screen, 0) { device.shownText(it, "Movement needed to wake") })
         device.clickButton(screen, "Back to display")
         // Android can cancel input during the outgoing settings window's transition.
         assertTrue(device.waitUntil(5_000) { screen.isDestroyed && device.resumed() === display })
