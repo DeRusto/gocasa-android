@@ -18,6 +18,7 @@ internal class WallControlsSection(
     private val activity: Activity,
     private val settings: WallSettings,
     private val onScreenOffChanged: () -> Unit,
+    private val onSaved: () -> Unit,
 ) {
     private lateinit var levelText: TextView
     private lateinit var meter: ProgressBar
@@ -60,7 +61,10 @@ internal class WallControlsSection(
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
                     // The Camera wake service reads it on each frame, so the change is live.
-                    if (fromUser) settings.wakeSensitivity = value.toDouble()
+                    if (fromUser) {
+                        settings.wakeSensitivity = value.toDouble()
+                        onSaved()
+                    }
                     showSensitivity()
                 }
                 override fun onStartTrackingTouch(bar: SeekBar) = Unit
@@ -99,6 +103,7 @@ internal class WallControlsSection(
         (if (settings.realOff) realOff else overlay).isChecked = true
         group.setOnCheckedChangeListener { _, _ ->
             settings.realOff = realOff.isChecked
+            onSaved()
             onScreenOffChanged()
         }
         addView(group)

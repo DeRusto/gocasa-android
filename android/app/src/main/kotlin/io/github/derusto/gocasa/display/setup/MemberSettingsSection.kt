@@ -24,6 +24,7 @@ import java.time.format.DateTimeFormatter
 internal class MemberSettingsSection(
     private val activity: Activity,
     private val settings: WallSettings,
+    private val onSaved: () -> Unit,
 ) {
     private var timePicker: TimePickerDialog? = null
 
@@ -33,12 +34,12 @@ internal class MemberSettingsSection(
         columns(
             left = {
                 schedule(R.string.member_weekdays, saved.weekday) { weekday ->
-                    settings.memberSettings = settings.memberSettings.copy(weekday = weekday)
+                    saveSettings(settings.memberSettings.copy(weekday = weekday))
                 }
             },
             right = {
                 schedule(R.string.member_weekends, saved.weekend) { weekend ->
-                    settings.memberSettings = settings.memberSettings.copy(weekend = weekend)
+                    saveSettings(settings.memberSettings.copy(weekend = weekend))
                 }
             },
         )
@@ -46,7 +47,7 @@ internal class MemberSettingsSection(
             left = {
                 alarmVolume()
                 toggle(R.string.member_night_light, saved.nightLight) { nightLight ->
-                    settings.memberSettings = settings.memberSettings.copy(nightLight = nightLight)
+                    saveSettings(settings.memberSettings.copy(nightLight = nightLight))
                 }
             },
             right = {
@@ -56,6 +57,11 @@ internal class MemberSettingsSection(
                 addView(volume, LinearLayout.LayoutParams(-1, -2))
             },
         )
+    }
+
+    private fun saveSettings(changed: MemberSettings) {
+        settings.memberSettings = changed
+        onSaved()
     }
 
     fun close() {
@@ -145,7 +151,7 @@ internal class MemberSettingsSection(
                 override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) {
                     val saved = settings.memberSettings
                     val sound = sounds[position]
-                    if (sound != saved.sleepSound) settings.memberSettings = saved.copy(sleepSound = sound)
+                    if (sound != saved.sleepSound) saveSettings(saved.copy(sleepSound = sound))
                     volume.shown(sound != SleepSound.OFF)
                 }
 
@@ -170,7 +176,7 @@ internal class MemberSettingsSection(
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    settings.memberSettings = settings.memberSettings.copy(sleepVolume = value)
+                    saveSettings(settings.memberSettings.copy(sleepVolume = value))
                     showVolume(valueLabel, value)
                 }
 
@@ -195,7 +201,10 @@ internal class MemberSettingsSection(
             showAlarmVolume(label, progress, max)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                    if (fromUser) audio.setStreamVolume(stream, value, 0)
+                    if (fromUser) {
+                        audio.setStreamVolume(stream, value, 0)
+                        onSaved()
+                    }
                     showAlarmVolume(label, value, bar.max)
                 }
 

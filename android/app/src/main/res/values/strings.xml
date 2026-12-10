@@ -114,7 +114,11 @@
     <string name="member_unavailable">This Member page isn\'t available. Ask an Admin to choose another Member. An Admin PIN is required.</string>
     <string name="member_retrying_banner">GoCasa disconnected · retrying</string>
     <string name="settings_back_to_display">Back to display</string>
-    <string name="display_mode_apply">Apply mode</string>
+    <string name="display_mode_current">This device is a %1$s.</string>
+    <string name="display_mode_switch">Switch to %1$s</string>
+    <string name="settings_after_switch_wall">After you switch, hold any corner for 5 seconds to open Display settings.</string>
+    <string name="settings_after_switch_member">After you switch, hold the top-left corner for 3 seconds to open Display settings.</string>
+    <string name="settings_saved">Saved</string>
     <string name="settings_title">Display settings</string>
     <string name="settings_step_server">Server</string>
     <string name="settings_step_home">Home app</string>

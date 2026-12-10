@@ -6,9 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
@@ -30,6 +28,7 @@ class DisplaySettingsActivity : Activity() {
     private var wallControls: WallControlsSection? = null
     private val onCameraStatus: (CameraWakeStatus) -> Unit = { status -> wallControls?.showCameraStatus(status) }
     private val updates = UpdateSection(this)
+    private val saved by lazy { SavedNotice(this) }
     private var gate: AdminPinGate? = null
     private var unlocked = false
     private var serverUrl: String? = null
@@ -72,7 +71,7 @@ class DisplaySettingsActivity : Activity() {
         gate = null
         unlocked = true
         val scroll = ScrollView(this).apply { addView(content()) }
-        setContentView(scroll)
+        setContentView(saved.wrap(scroll))
         // The Wall's update badge opens the update section.
         if (intent.getStringExtra(EXTRA_SECTION) == SECTION_UPDATES) {
             scroll.post { scroll.scrollTo(0, updates.heading.top) }
@@ -90,7 +89,7 @@ class DisplaySettingsActivity : Activity() {
         modeSwitch()
         updates.addTo(this)
         if (settings.displayMode == DisplayMode.MEMBER) {
-            memberSection = MemberSettingsSection(this@DisplaySettingsActivity, settings).also { it.addTo(this) }
+            memberSection = MemberSettingsSection(this@DisplaySettingsActivity, settings, saved::show).also { it.addTo(this) }
         }
         steps = ServerPermissionsSection(
             this@DisplaySettingsActivity,
@@ -102,7 +101,7 @@ class DisplaySettingsActivity : Activity() {
             },
         ).also { it.addTo(this) }
         if (settings.displayMode == DisplayMode.WALL) {
-            wallControls = WallControlsSection(this@DisplaySettingsActivity, settings, ::showSteps).also { it.addTo(this) }
+            wallControls = WallControlsSection(this@DisplaySettingsActivity, settings, ::showSteps, saved::show).also { it.addTo(this) }
         }
     }
 
@@ -134,44 +133,32 @@ class DisplaySettingsActivity : Activity() {
         addView(bar)
     }
 
+    /** The current mode and one action to switch, with how to get back here after switching. */
     private fun LinearLayout.modeSwitch() {
         sectionTitle(R.string.display_mode_title, top = 8)
         val current = settings.displayMode
-        val group = RadioGroup(context)
-        val wall = radio(R.string.display_mode_wall).also(group::addView)
-        val member = radio(R.string.display_mode_member).also(group::addView)
-        val selectedId = if (current == DisplayMode.WALL) wall.id else member.id
-        group.check(selectedId)
-        lateinit var holdHint: TextView
-        lateinit var apply: Button
+        val target = if (current == DisplayMode.WALL) DisplayMode.MEMBER else DisplayMode.WALL
         columns(
-            left = { addView(group) },
+            left = {
+                text(size = 17f, top = 4, value = getString(R.string.display_mode_current, getString(current.displayName)))
+                if (current == DisplayMode.MEMBER) button(R.string.member_choose, roomy = true, onClick = ::chooseMember)
+            },
             right = {
-                holdHint = text(size = 16f, top = 4, value = getString(current.settingsHoldHint)).apply {
-                    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-                }
-                val buttons = LinearLayout(context)
-                apply = buttons.button(R.string.display_mode_apply, roomy = true) {
-                    if (settings.savedServer?.url != serverUrl) {
-                        recreate()
-                    } else if (member.isChecked) {
-                        chooseMember()
-                    } else {
-                        settings.displayMode = DisplayMode.WALL
-                        finish()
-                    }
-                }
-                if (current == DisplayMode.MEMBER) {
-                    buttons.button(R.string.member_choose, roomy = true, onClick = ::chooseMember)
-                }
-                addView(buttons)
+                text(size = 16f, top = 4, value = getString(target.afterSwitchHint))
+                button(R.string.display_mode_switch, roomy = true) { switchTo(target) }.text =
+                    getString(R.string.display_mode_switch, getString(target.displayName))
             },
         )
-        apply.isEnabled = false
-        group.setOnCheckedChangeListener { _, checked ->
-            val selected = if (checked == member.id) DisplayMode.MEMBER else DisplayMode.WALL
-            holdHint.setText(selected.settingsHoldHint)
-            apply.isEnabled = checked != selectedId
+    }
+
+    private fun switchTo(target: DisplayMode) {
+        when {
+            settings.savedServer?.url != serverUrl -> recreate()
+            target == DisplayMode.MEMBER -> chooseMember()
+            else -> {
+                settings.displayMode = DisplayMode.WALL
+                finish()
+            }
         }
     }
 
