@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
+import android.widget.CompoundButton
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
@@ -21,6 +22,7 @@ import io.github.derusto.gocasa.display.camerawake.CameraWakeStatusBoard
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
 import io.github.derusto.gocasa.display.setup.dp
+import java.time.DayOfWeek
 import java.time.LocalTime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -367,6 +369,40 @@ class DisplaySettingsDeviceTest {
     }
 
     @Test
+    fun eachScheduleGroupChoosesItsDays() {
+        settings.showMember(3)
+        val screen = device.launch(DisplaySettingsActivity::class.java)
+        device.enterAdminPin(screen)
+        assertTrue(device.waitFor(screen) { device.shownText(it, "Bedtime and Wake time") })
+        assertTrue(dayOn(screen, "Weekdays, Friday"))
+        assertFalse(dayOn(screen, "Weekends, Friday"))
+
+        // A day belongs to one group: choosing it for one takes it from the other.
+        tapDay(screen, "Weekends, Friday")
+        assertEquals(setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), WallSettings(context).memberSettings.weekendDays)
+        assertTrue(dayOn(screen, "Weekends, Friday"))
+        assertFalse(dayOn(screen, "Weekdays, Friday"))
+        tapDay(screen, "Weekdays, Sunday")
+        assertEquals(setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY), WallSettings(context).memberSettings.weekendDays)
+        assertFalse(dayOn(screen, "Weekends, Sunday"))
+        device.screenshot("schedule-days")
+    }
+
+    private fun dayToggle(screen: Activity, description: String) =
+        checkNotNull(device.find(screen.window.decorView) { it is CompoundButton && it.contentDescription == description }) {
+            description
+        } as CompoundButton
+
+    private fun dayOn(screen: Activity, description: String): Boolean {
+        var on = false
+        device.instrumentation.runOnMainSync { on = dayToggle(screen, description).isChecked }
+        return on
+    }
+
+    private fun tapDay(screen: Activity, description: String) =
+        device.instrumentation.runOnMainSync { dayToggle(screen, description).performClick() }
+
+    @Test
     fun memberCornerHoldOpensSettingsWhileThePageIsLoading() {
         settings.showMember(3)
         val pending = CountDownLatch(1)
@@ -394,7 +430,7 @@ class DisplaySettingsDeviceTest {
         // While GoCasa answers, the PIN decides and there is no way around it.
         val reachable = openWithCornerHold(member = true)
         assertLocked(reachable)
-        assertTrue(device.waitFor(reachable) { device.shownText(it, "Admin") })
+        assertTrue(device.waitFor(reachable) { device.shownText(it, "PIN for Sam") })
         assertFalse(device.waitFor(reachable, 0) { device.shownText(it, "Change server") })
         device.clickButton(reachable, "Back to display")
         assertTrue(device.waitUntil(5_000) { reachable.isDestroyed && device.resumed() === member })

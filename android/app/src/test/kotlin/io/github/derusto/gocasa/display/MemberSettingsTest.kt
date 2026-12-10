@@ -1,5 +1,6 @@
 package io.github.derusto.gocasa.display
 
+import java.time.DayOfWeek
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -14,9 +15,24 @@ class MemberSettingsTest {
             nightLight = false,
             sleepSound = SleepSound.WAVES,
             sleepVolume = 73,
+            weekendDays = setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY),
         )
 
         assertEquals(settings, MemberSettings.read(settings.encode()))
+    }
+
+    @Test
+    fun theWeekendIsSaturdayAndSundayUntilChosen() {
+        assertEquals(setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), MemberSettings().weekendDays)
+        // A record saved before days could be chosen keeps Saturday and Sunday.
+        assertEquals(MemberSettings().weekendDays, MemberSettings.read("""{"weekday":{},"weekend":{}}""").weekendDays)
+        assertEquals(emptySet<DayOfWeek>(), MemberSettings.read(MemberSettings(weekendDays = emptySet()).encode()).weekendDays)
+    }
+
+    @Test
+    fun damagedWeekendDaysFallBackToTheDefault() {
+        assertEquals(MemberSettings().weekendDays, MemberSettings.read("""{"weekendDays":[5,8]}""").weekendDays)
+        assertEquals(MemberSettings().weekendDays, MemberSettings.read("""{"weekendDays":"5"}""").weekendDays)
     }
 
     @Test

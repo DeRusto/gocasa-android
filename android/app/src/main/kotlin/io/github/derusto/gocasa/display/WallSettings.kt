@@ -57,7 +57,7 @@ internal class WallSettings(private val context: Context) {
         set(value) {
             val previous = memberSettings
             preferences.edit().putString("memberSettings", value.encode()).apply()
-            if (previous.weekday != value.weekday || previous.weekend != value.weekend) {
+            if (previous.weekday != value.weekday || previous.weekend != value.weekend || previous.weekendDays != value.weekendDays) {
                 MemberAlarms.schedule(context, this)
             }
             MemberSleepSoundService.sync(context)

@@ -1,7 +1,9 @@
 package io.github.derusto.gocasa.display
 
+import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.format.DateTimeParseException
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -44,13 +46,17 @@ internal enum class SleepSound(val storedValue: String) {
     OFF("off"), WHITE_NOISE("white-noise"), RAIN("rain"), WAVES("waves"),
 }
 
-/** Local settings for this device, independent of the Household's Night mode. */
+/**
+ * Local settings for this device, independent of the Household's Night mode.
+ * [weekendDays] use [weekend]; every other day uses [weekday].
+ */
 internal data class MemberSettings(
     val weekday: MemberSchedule = MemberSchedule(),
     val weekend: MemberSchedule = MemberSchedule(),
     val nightLight: Boolean = true,
     val sleepSound: SleepSound = SleepSound.OFF,
     val sleepVolume: Int = 50,
+    val weekendDays: Set<DayOfWeek> = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
 ) {
     init {
         require(sleepVolume in VOLUME_RANGE)
@@ -62,6 +68,7 @@ internal data class MemberSettings(
         .put("nightLight", nightLight)
         .put("sleepSound", sleepSound.storedValue)
         .put("sleepVolume", sleepVolume)
+        .put("weekendDays", JSONArray(weekendDays.sorted().map(DayOfWeek::getValue)))
         .toString()
 
     companion object {
@@ -82,7 +89,13 @@ internal data class MemberSettings(
                 sleepSound = SleepSound.entries.firstOrNull { it.storedValue == json.opt("sleepSound") }
                     ?: defaults.sleepSound,
                 sleepVolume = (json.opt("sleepVolume") as? Int)?.takeIf { it in VOLUME_RANGE } ?: defaults.sleepVolume,
+                weekendDays = json.optJSONArray("weekendDays")?.days() ?: defaults.weekendDays,
             )
         }
+
+        /** ISO day numbers, Monday 1 to Sunday 7; null if any entry isn't one. */
+        private fun JSONArray.days(): Set<DayOfWeek>? = (0 until length())
+            .map { (opt(it) as? Int)?.takeIf { day -> day in 1..7 }?.let(DayOfWeek::of) ?: return null }
+            .toSet()
     }
 }
