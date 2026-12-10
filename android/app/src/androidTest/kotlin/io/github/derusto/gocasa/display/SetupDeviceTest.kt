@@ -21,6 +21,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.FixMethodOrder
 import org.junit.Test
@@ -139,7 +140,7 @@ class SetupDeviceTest {
 
         // Home app lost.
         settings.savedServer = SavedServer(null, "http://127.0.0.1:${goCasa.port}/")
-        device.shell("cmd role remove-role-holder --user 0 android.app.role.HOME ${context.packageName}")
+        assumeTrue("Losing Home needs another launcher to take it", device.giveHomeToAnotherLauncher())
         device.launch(WallDisplayActivity::class.java)
         setup = device.waitForResumed(SetupActivity::class.java)!!
         expectTitle(setup, "Make it the Home app")
@@ -176,7 +177,7 @@ class SetupDeviceTest {
         val displaySettings = device.waitForResumed(DisplaySettingsActivity::class.java, 5_000)!!
         device.enterAdminPin(displaySettings)
         assertTrue(device.waitFor(displaySettings) { device.shownText(it, "Display mode") })
-        for (text in listOf("Server", "Home app", "Screen off (device admin)", "Camera", "Screen lock", "Movement needed to wake",
+        for (text in listOf("Server", "Home app", "Screen off", "Camera", "Screen lock", "Movement needed to wake",
             "Night mode black screen", "Version ${BuildConfig.VERSION_NAME}")) {
             assertTrue(text, shown(displaySettings, text))
         }
