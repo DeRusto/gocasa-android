@@ -64,7 +64,7 @@ internal class ServerPermissionsSection(
                 activity.getString(R.string.settings_home_kiosk)
             } else if (step == SetupStep.SERVER && server != null) server.name ?: server.url else activity.getString(
                 when {
-                    done -> R.string.settings_ok
+                    done -> step.copy.status
                     step == SetupStep.LOCK_SCREEN -> R.string.settings_lock_set
                     step.required -> R.string.settings_missing
                     else -> R.string.settings_skipped
