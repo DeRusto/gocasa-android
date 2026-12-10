@@ -61,11 +61,13 @@ class SetupDeviceTest {
         device.launch(WallDisplayActivity::class.java)
         val setup = device.waitForResumed(SetupActivity::class.java)!!
         expectTitle(setup, "Welcome to GoCasa Display")
+        assertNoStepCount(setup)
         device.screenshot("setup-1-welcome")
         click(setup, "Start")
 
         expectTitle(setup, "Connect to GoCasa")
         assertTrue(shown(setup, "Required: setup can't finish without a server."))
+        assertTrue(shown(setup, "Step 1 of 5"))
         assertFalse("can't leave Server without one", button(setup, "Next").isEnabled)
         device.screenshot("setup-2-server")
         click(setup, "Pick a server")
@@ -80,11 +82,13 @@ class SetupDeviceTest {
         assertNotNull(device.waitForResumed(SetupActivity::class.java))
         expectTitle(setup, "Make it the Home app")
         assertTrue(shown(setup, "GoCasa Display is the Home app."))
+        assertTrue(shown(setup, "Step 2 of 5"))
         device.screenshot("setup-3-home-app")
         click(setup, "Next")
 
         expectTitle(setup, "Turn the screen really off")
         assertTrue(shown(setup, "If you skip it: the black screen is drawn over the Wall display and the backlight stays on."))
+        assertTrue(shown(setup, "Step 3 of 5"))
         device.screenshot("setup-4-device-admin")
         click(setup, "Skip")
 
@@ -97,15 +101,18 @@ class SetupDeviceTest {
                     "In a dark room, switching on a light is what wakes it.",
             ),
         )
+        assertTrue(shown(setup, "Step 4 of 5"))
         device.screenshot("setup-5-camera")
         val cameraGranted = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         click(setup, if (cameraGranted) "Next" else "Skip")
 
         expectTitle(setup, "Screen lock")
+        assertTrue(shown(setup, "Step 5 of 5"))
         device.screenshot("setup-6-lock-screen")
         click(setup, "Next")
 
         expectTitle(setup, "All set")
+        assertNoStepCount(setup)
         device.screenshot("setup-7-done")
         assertFalse(settings.setupFinished)
         click(setup, "Open the Wall display")
@@ -125,6 +132,7 @@ class SetupDeviceTest {
         device.launch(WallDisplayActivity::class.java)
         var setup = device.waitForResumed(SetupActivity::class.java)!!
         expectTitle(setup, "Connect to GoCasa")
+        assertNoStepCount(setup) // One step reopened on its own is not part of a sequence.
         assertFalse(button(setup, "Back to the Wall display").isEnabled)
         device.screenshot("reopen-server")
         device.finishAll()
@@ -250,6 +258,14 @@ class SetupDeviceTest {
         Thread.sleep(millis)
         val up = SystemClock.uptimeMillis()
         device.instrumentation.sendPointerSync(MotionEvent.obtain(down, up, MotionEvent.ACTION_UP, x, y, 0))
+    }
+
+    private fun assertNoStepCount(activity: android.app.Activity) {
+        var found = false
+        device.instrumentation.runOnMainSync {
+            found = device.find(activity.window.decorView) { it is TextView && it.isShown && it.text.startsWith("Step ") } != null
+        }
+        assertFalse("no step count", found)
     }
 
     private fun expectTitle(activity: android.app.Activity, title: String) =
