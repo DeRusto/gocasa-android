@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.text.TextPaint
 import android.text.format.DateFormat
 import android.util.TypedValue
 import android.view.Gravity
@@ -76,6 +77,11 @@ internal class MemberNightDisplay(
             bottomMargin = activity.dp(24)
         })
     }
+    /** How wide [text] is on one line in [label]'s font at a size. */
+    private fun widthAt(label: TextView, text: String) = { size: Float ->
+        TextPaint(label.paint).apply { textSize = size }.measureText(text)
+    }
+
     private val actions = LinearLayout(activity).apply {
         gravity = Gravity.CENTER
         addView(endNight)
@@ -87,8 +93,15 @@ internal class MemberNightDisplay(
             post {
                 if (w != width || h != height) return@post
                 nextWake.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.075f).coerceIn(18f, 34f))
-                morningMessage.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.17f).coerceAtMost(w * 0.105f))
-                wakeHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.06f).coerceIn(20f, 32f))
+                val morningText = MemberNightSizing.morningText(
+                    w.toFloat(), h.toFloat(), resources.configuration.fontScale, activity.dp(24).toFloat(),
+                    widthAt(morningMessage, activity.getString(R.string.member_good_morning)),
+                    // The cue reads either way; size it for the longer.
+                    widthAt(wakeHint, listOf(R.string.member_wake_continue, R.string.member_alarm_stop)
+                        .map(activity::getString).maxBy { it.length }),
+                )
+                morningMessage.setTextSize(TypedValue.COMPLEX_UNIT_PX, morningText.message)
+                wakeHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, morningText.cue)
                 nightHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, (h * 0.04f).coerceIn(14f, 20f))
                 resizeNightContainer()
             }
@@ -496,20 +509,4 @@ internal class MemberNightDisplay(
         const val NIGHT_CLOCK_BRIGHT = 0xFFFFCF89.toInt()
         const val WAKE_BACKGROUND = 0xFF226345.toInt()
     }
-}
-
-/** Fits the clock and labels within the Night panel left above the End Night action. */
-internal object MemberNightSizing {
-    fun clockTextSize(width: Float, height: Float, reservedBottom: Float, measureAt: (Float) -> Float): Float {
-        val availableHeight = (height - reservedBottom).coerceAtLeast(0f)
-        val size = minOf(availableHeight * 0.82f, width * 0.32f)
-        val measured = measureAt(size)
-        return if (measured > width * 0.86f) size * (width * 0.86f / measured) else size
-    }
-
-    fun availableNightHeight(screenHeight: Int, topMargin: Int, bottomReserve: Int) =
-        (screenHeight - topMargin - bottomReserve).coerceAtLeast(0)
-
-    fun availableClockHeight(panelHeight: Int, wakeHeight: Int, hintHeight: Int, spacing: Int) =
-        (panelHeight - wakeHeight - hintHeight - spacing).coerceAtLeast(0)
 }

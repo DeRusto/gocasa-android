@@ -19,7 +19,6 @@ import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
 import java.time.Instant
 import java.time.LocalTime
-import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -119,7 +118,7 @@ class MemberSleepSoundDeviceTest {
 
     @Test
     fun playsFromBedtimeToWakeTimeAndLeavesTheAlarmItsOwnStream() {
-        val bedtime = ZonedDateTime.now().plusSeconds(20).truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
+        val bedtime = minuteSoon(leadSeconds = 20)
         val wake = bedtime.plusMinutes(1)
         val day = MemberSchedule(bedtime.toLocalTime(), wake.toLocalTime(), alarm = true)
         save(MemberSettings(day, day, sleepSound = SleepSound.RAIN, sleepVolume = 30))
@@ -190,11 +189,12 @@ class MemberSleepSoundDeviceTest {
         assertTrue("The page must become audible: ${audio.activePlaybackConfigurations}", audible)
         assertTrue("Chromium must hold persistent audio focus for the page", device.waitUntil(5_000, ::pageHoldsFocus))
         Log.i(HARDWARE_CHECK, "Focus stack: ${focusStack().trim()}")
+        // Checked through the whole window: the page keeps focus and both keep playing.
         assertFalse(
             "Page audio focus must not stop the sleep sound",
-            device.waitUntil(10_000) { !sleepPlaying() || !pagePlaying() },
+            device.waitUntil(10_000) { !sleepPlaying() || !pagePlaying() || !pageHoldsFocus() },
         )
-        Log.i(HARDWARE_CHECK, "White noise kept playing for 10 s beside audible WebView media holding audio focus")
+        Log.i(HARDWARE_CHECK, "White noise kept playing for 10 s beside audible WebView media holding audio focus throughout")
     }
 
     @Test
@@ -267,17 +267,23 @@ class MemberSleepSoundDeviceTest {
         Log.i(HARDWARE_CHECK, "Soak start: ${memory()}")
         val end = System.currentTimeMillis() + minutes * 60_000L
         var checks = 0
+        // Sampled at every check, not only the logged ones, so a short spike still shows as the peak.
+        var peakKb = totalPssKb()
         while (System.currentTimeMillis() < end) {
             Thread.sleep(15_000)
             assertTrue("Sleep sound stopped during the soak", sleepPlaying())
             assertEquals(1, mediaPlayers())
+            peakKb = maxOf(peakKb, totalPssKb())
             if (++checks % 20 == 0) Log.i(HARDWARE_CHECK, "Soak ${checks / 4} min: ${memory()}")
         }
-        Log.i(HARDWARE_CHECK, "Soak end after $minutes min: ${memory()}")
+        Log.i(HARDWARE_CHECK, "Soak end after $minutes min: ${memory()}; peak TOTAL PSS $peakKb kB")
     }
 
     private fun memory(): String = device.shell("dumpsys meminfo ${context.packageName}")
         .lineSequence().firstOrNull { it.trim().startsWith("TOTAL PSS") || it.trim().startsWith("TOTAL:") }?.trim().orEmpty()
+
+    /** The first number in the TOTAL line: the app's total PSS in kB, or 0 if it can't be read. */
+    private fun totalPssKb(): Long = Regex("\\d+").find(memory())?.value?.toLongOrNull() ?: 0
 
     /** Night now, ending three hours from now. */
     private fun startNight(sound: SleepSound) {

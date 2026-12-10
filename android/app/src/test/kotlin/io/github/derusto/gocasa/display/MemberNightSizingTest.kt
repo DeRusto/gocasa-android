@@ -38,4 +38,48 @@ class MemberNightSizingTest {
         assertTrue(clockSize * 1.18f + wakeHeight + cueHeight + spacing <= panelHeight)
         assertTrue(topMargin + panelHeight + actionAndInsets <= screenHeight)
     }
+
+    // Stand-in text widths: about half the size per character.
+    private val message = { size: Float -> size * 0.55f * "Good morning!".length }
+    private val cue = { size: Float -> size * 0.5f * "Tap anywhere to return to your page".length }
+
+    private fun fits(text: MemberNightSizing.MorningText, width: Float, height: Float, reserved: Float): Boolean {
+        val cueLines = kotlin.math.ceil(cue(text.cue) / (width * 0.9f))
+        val used = text.message * MemberNightSizing.LINE_HEIGHT + text.cue * MemberNightSizing.LINE_HEIGHT * cueLines
+        return message(text.message) <= width * 0.9f + 0.01f && used <= (height - reserved) * MemberNightSizing.MORNING_TEXT_SHARE + 0.01f
+    }
+
+    @Test
+    fun morningTextIsUnchangedAtTheDefaultFontScale() {
+        val text = MemberNightSizing.morningText(960f, 480f, 1f, 24f, message, cue)
+
+        assertEquals(480f * 0.17f, text.message, 0.01f)
+        assertEquals(480f * 0.06f, text.cue, 0.01f)
+    }
+
+    @Test
+    fun morningTextGrowsWithALargerFontScale() {
+        val normal = MemberNightSizing.morningText(960f, 480f, 1f, 24f, message, cue)
+        val larger = MemberNightSizing.morningText(960f, 480f, 1.3f, 24f, message, cue)
+
+        assertTrue(larger.message > normal.message)
+        assertTrue(larger.cue > normal.cue)
+        assertTrue(fits(larger, 960f, 480f, 24f))
+    }
+
+    @Test
+    fun doubleFontScaleGrowsTheCueAndStillFits() {
+        val normal = MemberNightSizing.morningText(960f, 480f, 1f, 24f, message, cue)
+        val double = MemberNightSizing.morningText(960f, 480f, 2f, 24f, message, cue)
+
+        assertTrue(double.cue > normal.cue)
+        assertTrue(fits(double, 960f, 480f, 24f))
+    }
+
+    @Test
+    fun doubleFontScaleFitsAShortScreen() {
+        val double = MemberNightSizing.morningText(800f, 320f, 2f, 24f, message, cue)
+
+        assertTrue(fits(double, 800f, 320f, 24f))
+    }
 }

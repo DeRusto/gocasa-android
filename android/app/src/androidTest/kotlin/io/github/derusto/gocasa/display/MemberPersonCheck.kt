@@ -76,7 +76,8 @@ class MemberPersonCheck {
         }
         // Only a screen that is off at Wake time shows that Wake time turned it on.
         device.waitUntil(wakeAt - System.currentTimeMillis()) { false }
-        if (power.isInteractive) {
+        val offAtWake = !power.isInteractive
+        if (!offAtWake) {
             log("Screen was already on at Wake time, so Wake time didn't wake it")
         } else {
             assertTrue("Wake time must turn the screen on", device.waitUntil(90_000) { power.isInteractive })
@@ -84,7 +85,10 @@ class MemberPersonCheck {
         }
         assertTrue(device.waitFor(display, 30_000) { device.shownText(it, "Good morning!") })
         assertTrue("The alarm must sound", device.waitUntil(10_000, ::alarmPlaying))
-        log("Wake time turned the screen on with Good morning! and the alarm")
+        log(
+            if (offAtWake) "Wake time turned the screen on with Good morning! and the alarm"
+            else "Good morning! and the alarm came at Wake time on a screen that was already on",
+        )
         if (device.waitUntil(300_000) { !alarmPlaying() }) log("Alarm stopped")
 
         log("Press mic-mute, then double-tap the screen")
