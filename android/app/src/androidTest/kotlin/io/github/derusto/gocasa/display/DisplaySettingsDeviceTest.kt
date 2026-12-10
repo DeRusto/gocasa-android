@@ -216,6 +216,27 @@ class DisplaySettingsDeviceTest {
     }
 
     @Test
+    fun cornerHoldShowsItsProgressAndLiftingHidesIt() {
+        val wall = launchDisplay()
+        assertTrue(device.waitFor(wall) { device.find(it) { view -> view is WebView } != null })
+        // Shorter than the 5 s hold: the cue shows partway, then goes when the finger lifts.
+        val hold = Thread { holdCorner(wall, topLeft = false, millis = 3_000) }.apply { start() }
+        assertTrue("the cue shows during the hold", device.waitUntil(3_000) { holdCueShown(wall) })
+        device.screenshot("corner-hold-cue")
+        hold.join()
+        assertTrue("lifting hides the cue", device.waitUntil(2_000) { !holdCueShown(wall) })
+        assertTrue("a short hold stays on the Wall", device.resumed() === wall)
+    }
+
+    private fun holdCueShown(activity: Activity): Boolean {
+        var shown = false
+        device.instrumentation.runOnMainSync {
+            shown = device.shownText(activity.window.decorView, "Keep holding to open Display settings")
+        }
+        return shown
+    }
+
+    @Test
     fun configuredWallSwitchesToMemberAndBackWithoutLosingItsSettings() {
         val camera = Manifest.permission.CAMERA
         device.instrumentation.uiAutomation.grantRuntimePermission(context.packageName, camera)
