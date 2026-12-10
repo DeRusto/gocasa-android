@@ -217,7 +217,6 @@ class WallDisplayActivity : Activity() {
     }
 
     override fun onPause() {
-        corner.stop()
         if (mode == DisplayMode.MEMBER) {
             CameraWakeService.forgetReleaseListener(resumeMember)
             member.pause()
@@ -227,6 +226,8 @@ class WallDisplayActivity : Activity() {
     }
 
     override fun onStop() {
+        // Not in onPause: a Camera wake relaunching this Wall pauses it briefly mid-hold.
+        corner.stop()
         visible = false
         super.onStop()
     }

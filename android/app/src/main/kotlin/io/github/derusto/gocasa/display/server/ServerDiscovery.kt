@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.annotation.RequiresApi
+import androidx.annotation.VisibleForTesting
 import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
@@ -40,7 +41,7 @@ internal class ServerDiscovery(context: Context, private val onChange: (List<Fou
         }
         val listener = BrowseListener()
         browsing = listener
-        nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        nsd.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)
     }
 
     fun stop() {
@@ -137,7 +138,7 @@ internal class ServerDiscovery(context: Context, private val onChange: (List<Fou
     private fun restart() {
         val listener = BrowseListener()
         browsing = listener
-        nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        nsd.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)
     }
 
     @RequiresApi(34)
@@ -154,7 +155,10 @@ internal class ServerDiscovery(context: Context, private val onChange: (List<Fou
 
     companion object {
         private const val TAG = "ServerDiscovery"
-        private const val SERVICE_TYPE = "_gocasa._tcp"
+
+        /** Device tests browse their own type, so a real GoCasa on the network stays out of them. */
+        @VisibleForTesting
+        internal var serviceType = "_gocasa._tcp"
         private const val RETRY_MS = 5_000L
 
         /** Resolves [name] afresh, waiting up to [timeoutMs]. Blocks: call off the main thread. */
