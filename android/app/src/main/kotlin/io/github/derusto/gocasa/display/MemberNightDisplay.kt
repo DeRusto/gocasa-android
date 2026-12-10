@@ -39,7 +39,6 @@ import java.util.Date
 internal class MemberNightDisplay(
     private val activity: Activity,
     private val settings: WallSettings,
-    pickServer: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val refresh = Runnable(::showCurrent)
@@ -49,7 +48,6 @@ internal class MemberNightDisplay(
     private var wakeVisible = false
     private var nightLight = true
     private var brightUntil = 0L
-    private var offline = false
     private var pinDialog: Dialog? = null
 
     private val clock = label(44f).apply { id = R.id.member_night_clock }
@@ -60,7 +58,6 @@ internal class MemberNightDisplay(
     }
     private val sunrise = SunriseView(activity)
     private val endNight = action(R.string.member_end_night, ::askToEndNight)
-    private val pickAgain = action(R.string.unreachable_pick_again, pickServer)
     private val night = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
@@ -82,7 +79,6 @@ internal class MemberNightDisplay(
     private val actions = LinearLayout(activity).apply {
         gravity = Gravity.CENTER
         addView(endNight)
-        addView(pickAgain)
     }
     private val cover = object : FrameLayout(activity) {
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -137,11 +133,6 @@ internal class MemberNightDisplay(
 
     fun touchPage() {
         if (state?.screen == MemberScreen.DAY) idleDim.touch()
-    }
-
-    fun outageChanged(value: Boolean) {
-        offline = value
-        pickAgain.shown(offline && showingNight)
     }
 
     fun startBedtime() {
@@ -240,9 +231,8 @@ internal class MemberNightDisplay(
         cover.setBackgroundColor(if (nightLight) NIGHT_BACKGROUND else Color.BLACK)
         morning.shown(false)
         night.shown(nightLight)
-        actions.shown(nightLight || bright || offline)
+        actions.shown(nightLight || bright)
         endNight.shown(nightLight || bright)
-        pickAgain.shown(offline)
         clock.text = format.format(Date.from(now))
         clock.setTextColor(if (bright) NIGHT_CLOCK_BRIGHT else NIGHT_CLOCK)
         nextWake.text = activity.getString(R.string.member_next_wake, format.format(Date.from(wake)))

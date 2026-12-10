@@ -306,32 +306,48 @@ class DisplaySettingsDeviceTest {
     }
 
     @Test
-    fun memberDetectsAnOutageWhileOpenAndCanPickAServerWithoutAPin() {
+    fun memberOutageOffersChangeServerOnlyBehindTheCornerHold() {
         settings.savedServer = SavedServer(null, "http://127.0.0.1:${server.port}/")
         settings.showMember(3)
         val member = launchDisplay()
         assertMemberPage(member, 3)
 
+        // While GoCasa answers, the PIN decides and there is no way around it.
+        val reachable = openWithCornerHold(member = true)
+        assertLocked(reachable)
+        assertTrue(device.waitFor(reachable) { device.shownText(it, "Admin") })
+        assertFalse(device.waitFor(reachable, 0) { device.shownText(it, "Change server") })
+        device.clickButton(reachable, "Back to display")
+        assertTrue(device.waitUntil(5_000) { reachable.isDestroyed && device.resumed() === member })
+
         server.down = true
         assertTrue("recovery appears without leaving the Member display",
-            device.waitFor(member) { device.shownText(it, "Change server") })
-        assertTrue(device.waitFor(member) { device.shownText(it, "GoCasa disconnected · retrying") })
+            device.waitFor(member) { device.shownText(it, "GoCasa disconnected · retrying") })
         assertMemberPage(member, 3)
+        assertFalse("anyone at the display can't change the server",
+            device.waitFor(member, 0) { device.shownText(it, "Change server") })
         device.screenshot("member-server-recovery")
+
+        // A PIN can't be checked during the outage, so the corner hold is the gate.
         val pin = openWithCornerHold(member = true)
         assertLocked(pin)
         assertTrue(device.waitFor(pin) { device.shownText(it, "Couldn’t check with GoCasa. Try again when it’s reachable.") })
-        device.clickButton(pin, "Back to display")
-        assertTrue(device.waitUntil(5_000) { pin.isDestroyed && device.resumed() === member })
-        server.down = false
-        assertTrue(device.waitFor(member) { !device.shownText(it, "Change server") })
-        assertMemberPage(member, 3)
-
-        server.down = true
-        assertTrue(device.waitFor(member) { device.shownText(it, "Change server") })
-        device.clickButton(member, "Change server")
+        device.screenshot("member-settings-unreachable")
+        device.clickButton(pin, "Change server")
         assertTrue(device.waitForResumed(ServerPickerActivity::class.java, 5_000) != null)
         assertEquals(0, server.pinChecks)
+    }
+
+    @Test
+    fun settingsOpenedWithoutTheCornerHoldNeverOfferChangeServer() {
+        server.down = true
+        // The Wall's update badge opens Display settings this way, with no corner hold.
+        val settingsScreen = device.launch(DisplaySettingsActivity::class.java)
+        assertLocked(settingsScreen)
+        assertTrue(device.waitFor(settingsScreen) {
+            device.shownText(it, "Couldn’t check with GoCasa. Try again when it’s reachable.")
+        })
+        assertFalse(device.waitFor(settingsScreen, 0) { device.shownText(it, "Change server") })
     }
 
     @Test
@@ -347,11 +363,11 @@ class DisplaySettingsDeviceTest {
         assertTrue(device.waitFor(member) { device.shownText(it, "GoCasa disconnected · retrying") })
         assertTrue(device.waitUntil(15_000) { server.memberPageFailures >= 2 })
         assertTrue(device.waitFor(member) { device.shownText(it, "GoCasa disconnected · retrying") })
-        assertTrue(device.waitFor(member) { device.shownText(it, "Change server") })
+        assertFalse(device.waitFor(member, 0) { device.shownText(it, "Change server") })
 
         server.memberPageDown = false
         assertMemberPage(member, 3)
-        assertFalse(device.waitFor(member, 0) { device.shownText(it, "Change server") })
+        assertFalse(device.waitFor(member, 0) { device.shownText(it, "GoCasa disconnected · retrying") })
     }
 
     @Test

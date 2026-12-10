@@ -7,6 +7,7 @@ import io.github.derusto.gocasa.display.server.SavedServer
 import java.net.ServerSocket
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -76,6 +77,9 @@ class ServerDiscoveryDeviceTest {
         settings.savedServer = SavedServer("GoCasa Gone", "http://127.0.0.1:${unusedPort()}/")
         val wall = launch(WallDisplayActivity::class.java)
         assertTrue(waitFor(wall, 30_000) { shownText(it, "Can't reach GoCasa") && shownText(it, "Trying to reconnect to GoCasa…") })
+        // The fix is behind the corner hold, so the screen says how to reach it instead of offering it to anyone.
+        assertTrue(shownText(wall.window.decorView, "To open Display settings, hold any corner for 5 seconds."))
+        assertFalse(shownText(wall.window.decorView, "Change server"))
         screenshot("wall-cant-reach")
     }
 
