@@ -14,7 +14,10 @@ import io.github.derusto.gocasa.display.server.GoCasaApi
 import io.github.derusto.gocasa.display.server.PinResult
 import java.util.concurrent.Executors
 
-/** Holds the PIN only while entering it and while its one server request is in flight. */
+/**
+ * Holds the PIN only while entering it and while its one server request is in flight.
+ * With [onChangeServer], a GoCasa that can't be reached offers Change server, since no PIN can be checked.
+ */
 internal class AdminPinGate(
     private val context: Context,
     private val api: GoCasaApi?,
@@ -23,6 +26,7 @@ internal class AdminPinGate(
     title: Int = R.string.settings_title,
     prompt: Int = R.string.admin_pin_prompt,
     submitLabel: Int = R.string.admin_pin_submit,
+    private val onChangeServer: (() -> Unit)? = null,
 ) {
     private val worker = Executors.newSingleThreadExecutor()
     private val pin = StringBuilder()
@@ -66,6 +70,7 @@ internal class AdminPinGate(
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val retry = details.button(R.string.admin_pin_retry) { loadAdmins() }
+    private val changeServer = onChangeServer?.let { details.button(R.string.settings_change_server, roomy = true) { it() } }
     private val controls = column(width = 320, startMargin = 24)
     private val keypad = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -133,6 +138,7 @@ internal class AdminPinGate(
     private fun loadAdmins() {
         showEntry(false)
         retry.shown(false)
+        changeServer?.shown(false)
         val client = api ?: return showUnavailable()
         status.setText(R.string.admin_pin_loading)
         worker.execute {
@@ -162,6 +168,7 @@ internal class AdminPinGate(
         val attempt = pin.toString()
         busy = true
         clearPin()
+        changeServer?.shown(false)
         status.setText(R.string.admin_pin_checking)
         worker.execute {
             val result = client.verify(admin.id, attempt)
@@ -173,7 +180,10 @@ internal class AdminPinGate(
                     PinResult.YES -> onVerified()
                     PinResult.NO -> status.setText(R.string.admin_pin_wrong)
                     PinResult.BLOCKED -> status.setText(R.string.admin_pin_blocked)
-                    PinResult.UNAVAILABLE -> status.setText(R.string.admin_pin_unavailable)
+                    PinResult.UNAVAILABLE -> {
+                        status.setText(R.string.admin_pin_unavailable)
+                        changeServer?.shown(true)
+                    }
                 }
             }
         }
@@ -197,6 +207,7 @@ internal class AdminPinGate(
     private fun showUnavailable() {
         status.setText(R.string.admin_pin_unavailable)
         retry.shown(true)
+        changeServer?.shown(true)
     }
 
     fun close() {

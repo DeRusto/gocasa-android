@@ -4,30 +4,31 @@ import android.app.Activity
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.derusto.gocasa.display.setup.dp
+import io.github.derusto.gocasa.display.setup.settingsHoldHint
 import io.github.derusto.gocasa.display.server.HealthCheck
 import io.github.derusto.gocasa.display.server.ReconnectEpisode
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.server.ServerDiscovery
 import io.github.derusto.gocasa.display.server.ServerReconnect
+import java.util.Date
 import java.util.concurrent.Executors
 
 /**
  * Brings the Wall back when the saved URL stops loading: a quiet reconnect first, then the
- * "Can't reach GoCasa" screen, which retries until GoCasa answers and offers to pick again.
+ * "Can't reach GoCasa" screen, which retries until GoCasa answers. Changing the server is in
+ * Display settings, behind the corner hold, so nobody passing the display can repoint it.
  */
 internal class ServerRecovery(
     private val activity: Activity,
     private val settings: WallSettings,
     private val onReached: (SavedServer) -> Unit,
-    onPickAgain: () -> Unit,
     private val hasMemberPage: (() -> Boolean)? = null,
-    private val onMemberOutageChanged: (Boolean) -> Unit = {},
 ) {
     private val episode = ReconnectEpisode()
     private val worker = Executors.newSingleThreadExecutor()
@@ -40,6 +41,7 @@ internal class ServerRecovery(
     private var checking = false
     private var attempting = false
     private lateinit var retrying: TextView
+    private lateinit var lastTry: TextView
 
     /** The "Can't reach GoCasa" screen, hidden until a quiet reconnect fails. */
     val cantReachScreen: View = LinearLayout(activity).apply {
@@ -57,19 +59,27 @@ internal class ServerRecovery(
             setTextColor(Color.LTGRAY)
             textSize = 22f
             gravity = Gravity.CENTER
-            val dp = activity.resources.displayMetrics.density
-            setPadding(0, (12 * dp).toInt(), 0, (24 * dp).toInt())
+            setPadding(0, activity.dp(12), 0, 0)
         }.also { addView(it, centered()) }
-        addView(Button(activity).apply {
-            text = activity.getString(R.string.unreachable_pick_again)
-            setOnClickListener { onPickAgain() }
+        // Which server and when, so a wrong saved address can be told from a GoCasa that's down.
+        lastTry = TextView(activity).apply {
+            setTextColor(Color.LTGRAY)
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(0, activity.dp(4), 0, activity.dp(24))
+        }.also { addView(it, centered()) }
+        addView(TextView(activity).apply {
+            setText(settings.displayMode.settingsHoldHint)
+            setTextColor(Color.LTGRAY)
+            textSize = 18f
+            gravity = Gravity.CENTER
         }, centered())
     }
 
     val memberBanner: View? = hasMemberPage?.let {
         LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(activity.dp(12), 0, activity.dp(8), 0)
+            setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8))
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(0xFF242424.toInt())
                 cornerRadius = activity.dp(8).toFloat()
@@ -80,12 +90,6 @@ internal class ServerRecovery(
                 setTextColor(Color.WHITE)
                 textSize = 16f
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            })
-            addView(Button(activity).apply {
-                setText(R.string.unreachable_pick_again)
-                textSize = 16f
-                minHeight = activity.dp(48)
-                setOnClickListener { onPickAgain() }
             })
         }
     }
@@ -132,7 +136,6 @@ internal class ServerRecovery(
     fun memberReached() {
         cantReachScreen.visibility = View.GONE
         memberBanner?.visibility = View.GONE
-        onMemberOutageChanged(false)
     }
 
     fun stop() {
@@ -164,10 +167,11 @@ internal class ServerRecovery(
     private fun showCantReach() {
         val saved = settings.savedServer ?: return
         retrying.setText(R.string.unreachable_retrying)
+        val time = DateFormat.getTimeFormat(activity).format(Date())
+        lastTry.text = activity.getString(R.string.unreachable_last_try, saved.name ?: saved.url, time)
         val keepPage = hasMemberPage?.invoke() == true
         cantReachScreen.visibility = if (keepPage) View.GONE else View.VISIBLE
         memberBanner?.visibility = if (keepPage) View.VISIBLE else View.GONE
-        if (hasMemberPage != null) onMemberOutageChanged(true)
         scheduleRetry()
     }
 
