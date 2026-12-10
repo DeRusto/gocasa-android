@@ -146,6 +146,7 @@ class MemberNightDeviceTest {
     @Test
     fun landscapeEndNightPinPadKeepsAllControlsVisibleWhenAnAdminIsBlocked() {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && device.canCheckLandscapePinPadFit())
+        server.secondAdmin = true
         val display = launchWithMemberPage()
         bedtimeFromPage(display)
         openEndNight(display)

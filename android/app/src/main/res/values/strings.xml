@@ -61,6 +61,7 @@
     <string name="admin_pin_prompt">Enter an Admin PIN to open Display settings.</string>
     <string name="admin_pin_loading">Loading Admins…</string>
     <string name="admin_pin_admin">Admin</string>
+    <string name="admin_pin_for">PIN for %1$s</string>
     <string name="admin_pin_no_admins">GoCasa has no active Admins.</string>
     <string name="admin_pin_unavailable">Couldn’t check with GoCasa. Try again when it’s reachable.</string>
     <string name="admin_pin_checking">Checking PIN…</string>
