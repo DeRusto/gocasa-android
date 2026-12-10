@@ -146,6 +146,19 @@ internal class DeviceTestSupport {
         shell("cmd role add-role-holder --user 0 android.app.role.HOME ${context.packageName}")
     }
 
+    /**
+     * Makes another installed launcher the Home app, so GoCasa is no longer the Home Android resolves.
+     * Removing GoCasa's role alone isn't enough on every device: LineageOS 18.1 on the Echo Show still
+     * resolves Home to GoCasa then. Returns false when no other launcher is installed.
+     */
+    fun giveHomeToAnotherLauncher(): Boolean {
+        val other = shell("cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME")
+            .lines().map(String::trim).filter { "/" in it }.map { it.substringBefore('/') }
+            .firstOrNull { it != context.packageName && it != "com.android.settings" } ?: return false
+        shell("cmd role add-role-holder --user 0 android.app.role.HOME $other")
+        return true
+    }
+
     /** Saved for the proof: `adb pull /sdcard/Android/data/<package>/files/`. */
     fun screenshot(name: String, expectedBackground: Int? = null) {
         instrumentation.waitForIdleSync()
