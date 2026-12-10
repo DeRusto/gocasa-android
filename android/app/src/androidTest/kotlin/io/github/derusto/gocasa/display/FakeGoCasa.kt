@@ -3,6 +3,7 @@ package io.github.derusto.gocasa.display
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import io.github.derusto.gocasa.display.server.ServerDiscovery
 import java.io.Closeable
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
@@ -13,7 +14,7 @@ import org.json.JSONObject
 
 /**
  * A stand-in GoCasa on this device: answers `/healthz` and serves a page naming itself, and
- * optionally advertises `_gocasa._tcp` with NsdManager under [requestedName].
+ * optionally advertises [ServerDiscovery.serviceType] with NsdManager under [requestedName].
  */
 internal class FakeGoCasa(context: Context, requestedName: String, ver: String? = null) : Closeable {
     private val socket = ServerSocket(0)
@@ -36,6 +37,9 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String? 
 
     /** Extra active Members after Mia and Sam, to test a longer household. */
     @Volatile var extraMembers = 0
+
+    /** A second Admin, Alex, so the PIN screen needs its Admin chooser. */
+    @Volatile var secondAdmin = false
     @Volatile var pinResult = "yes"
     @Volatile var pinChecks = 0
 
@@ -59,7 +63,7 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String? 
         if (ver != null) {
             val info = NsdServiceInfo().apply {
                 serviceName = requestedName
-                serviceType = "_gocasa._tcp"
+                serviceType = ServerDiscovery.serviceType
                 port = socket.localPort
                 setAttribute("txtvers", "1")
                 setAttribute("ver", ver)
@@ -98,7 +102,8 @@ internal class FakeGoCasa(context: Context, requestedName: String, ver: String? 
                         val extra = (1..extraMembers).joinToString("") {
                             ",{\"id\":${10 + it},\"name\":\"Member ${it + 3}\",\"color\":\"#264653\",\"avatarUrl\":null,\"admin\":false}"
                         }
-                        """[${if (miaAvailable) mia else ""}{"id":1,"name":"Sam","color":"#2a9d8f","avatarUrl":null,"admin":true}$extra]"""
+                        val alex = if (secondAdmin) """,{"id":2,"name":"Alex","color":"#e76f51","avatarUrl":null,"admin":true}""" else ""
+                        """[${if (miaAvailable) mia else ""}{"id":1,"name":"Sam","color":"#2a9d8f","avatarUrl":null,"admin":true}$alex$extra]"""
                     } else if (isPin) {
                         val length = headers.first { it.startsWith("Content-Length:", ignoreCase = true) }
                             .substringAfter(':').trim().toInt()

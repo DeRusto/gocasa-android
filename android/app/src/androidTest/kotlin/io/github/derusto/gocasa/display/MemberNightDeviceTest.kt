@@ -23,6 +23,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -127,6 +128,7 @@ class MemberNightDeviceTest {
         server.down = true
         submitPin("0042")
         assertTrue(waitForNode("Couldn’t check with GoCasa. Try again when it’s reachable."))
+        assertNull("End Night never offers Change server", node("Change server", button = true))
         assertEquals(MemberScreen.NIGHT, settings.resolveMemberNight(Instant.now()).screen)
         server.down = false
         submitPin("0042")
@@ -144,6 +146,7 @@ class MemberNightDeviceTest {
     @Test
     fun landscapeEndNightPinPadKeepsAllControlsVisibleWhenAnAdminIsBlocked() {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && device.canCheckLandscapePinPadFit())
+        server.secondAdmin = true
         val display = launchWithMemberPage()
         bedtimeFromPage(display)
         openEndNight(display)

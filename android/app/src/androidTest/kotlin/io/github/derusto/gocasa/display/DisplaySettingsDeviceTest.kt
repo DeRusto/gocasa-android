@@ -4,6 +4,7 @@ import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.text.format.DateFormat
 import android.view.View
@@ -59,8 +60,8 @@ class DisplaySettingsDeviceTest {
         settings.showMember(3)
         val screen = device.launch(DisplaySettingsActivity::class.java)
         assertLocked(screen)
-        assertTrue(device.waitFor(screen) { device.shownText(it, "Sam") })
-        assertFalse(device.waitFor(screen, 0) { device.shownText(it, "Mia") })
+        assertTrue(device.waitFor(screen) { device.shownText(it, "PIN for Sam") })
+        assertFalse(device.waitFor(screen, 0) { device.shownText(it, "Mia") || device.shownText(it, "PIN for Mia") })
         device.screenshot("admin-pin-pad")
 
         device.enterAdminPin(screen, "0000")
@@ -98,6 +99,7 @@ class DisplaySettingsDeviceTest {
     fun landscapePinPadKeepsAllControlsVisibleWhenAnAdminIsBlocked() {
         assumeTrue(device.canCheckLandscapePinPadFit())
         settings.showMember(3)
+        server.secondAdmin = true
         val screen = device.launch(DisplaySettingsActivity::class.java)
         server.pinResult = "blocked"
         device.enterAdminPin(screen)
@@ -106,6 +108,23 @@ class DisplaySettingsDeviceTest {
         device.clickButton(screen, "1")
 
         device.assertPinPadFits("Unlock settings", blocked) { screen.window.decorView }
+    }
+
+    @Test
+    fun oneAdminNeedsNoAdminChooser() {
+        val screen = device.launch(DisplaySettingsActivity::class.java)
+        assertTrue(device.waitFor(screen) { device.shownText(it, "PIN for Sam") })
+        assertFalse(device.waitFor(screen, 0) { device.find(it) { view -> view is Spinner && view.isShown } != null })
+        device.enterAdminPin(screen)
+        assertTrue(device.waitFor(screen) { device.shownText(it, "Display mode") })
+    }
+
+    @Test
+    fun twoAdminsChooseWhosePinWithTheAdminChooser() {
+        server.secondAdmin = true
+        val screen = device.launch(DisplaySettingsActivity::class.java)
+        assertTrue(device.waitFor(screen) { device.find(it) { view -> view is Spinner && view.isShown } != null })
+        assertTrue(device.shownText(screen.window.decorView, "Admin"))
     }
 
     @Test
@@ -216,6 +235,44 @@ class DisplaySettingsDeviceTest {
     }
 
     @Test
+    fun wallCornerHoldSurvivesACameraWakeDuringTheHold() {
+        val wall = launchDisplay()
+        assertTrue(device.waitFor(wall) { device.find(it) { view -> view is WebView } != null })
+        // Camera wake launches the Wall even when it is already in front; someone holding a corner is moving.
+        val wake = Thread {
+            Thread.sleep(2_000)
+            context.startActivity(
+                Intent(context, WallDisplayActivity::class.java)
+                    .setAction(WallDisplayActivity.ACTION_CAMERA_WAKE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.apply { start() }
+        assertLocked(openWithCornerHold())
+        wake.join()
+    }
+
+    @Test
+    fun cornerHoldShowsItsProgressAndLiftingHidesIt() {
+        val wall = launchDisplay()
+        assertTrue(device.waitFor(wall) { device.find(it) { view -> view is WebView } != null })
+        // Shorter than the 5 s hold: the cue shows partway, then goes when the finger lifts.
+        val hold = Thread { holdCorner(wall, topLeft = false, millis = 3_000) }.apply { start() }
+        assertTrue("the cue shows during the hold", device.waitUntil(3_000) { holdCueShown(wall) })
+        device.screenshot("corner-hold-cue")
+        hold.join()
+        assertTrue("lifting hides the cue", device.waitUntil(2_000) { !holdCueShown(wall) })
+        assertTrue("a short hold stays on the Wall", device.resumed() === wall)
+    }
+
+    private fun holdCueShown(activity: Activity): Boolean {
+        var shown = false
+        device.instrumentation.runOnMainSync {
+            shown = device.shownText(activity.window.decorView, "Keep holding to open Display settings")
+        }
+        return shown
+    }
+
+    @Test
     fun configuredWallSwitchesToMemberAndBackWithoutLosingItsSettings() {
         val camera = Manifest.permission.CAMERA
         device.instrumentation.uiAutomation.grantRuntimePermission(context.packageName, camera)
@@ -234,16 +291,17 @@ class DisplaySettingsDeviceTest {
         assertTrue(device.waitFor(wallSettings) { device.shownText(it, "Display mode") })
         assertFalse(device.waitFor(wallSettings, 0) { device.shownText(it, "Bedtime and Wake time") })
         device.screenshot("display-mode-wall")
-        val wallHint = "To open Display settings, hold any corner for 5 seconds."
-        val memberHint = "To open Display settings, hold the top-left corner for 3 seconds."
-        device.clickButton(wallSettings, "Member display")
+        val wallHint = "After you switch, hold any corner for 5 seconds to open Display settings."
+        val memberHint = "After you switch, hold the top-left corner for 3 seconds to open Display settings."
+        assertTrue(device.waitFor(wallSettings, 0) { device.shownText(it, "This device is a Wall display.") })
         assertTrue(
             "Before switching, Member mode explains how to get back into Display settings",
             device.waitFor(wallSettings, 0) { device.shownText(it, memberHint) },
         )
         assertFalse(device.waitFor(wallSettings, 0) { device.shownText(it, wallHint) })
+        assertFalse("one direct action, no separate Apply", device.waitFor(wallSettings, 0) { device.shownText(it, "Apply mode") })
         device.screenshot("ga21-member-hold-hint")
-        device.clickButton(wallSettings, "Apply mode")
+        device.clickButton(wallSettings, "Switch to Member display")
         server.pageScript = """gocasaDisplay.send({type: "state", screen: "night-black", cameraWake: true});"""
         chooseMember(wallSettings, "Mia")
 
@@ -270,13 +328,13 @@ class DisplaySettingsDeviceTest {
         device.enterAdminPin(memberSettings)
         assertTrue(device.waitFor(memberSettings) { device.shownText(it, "Display mode") })
         device.screenshot("display-mode-member")
-        device.clickButton(memberSettings, "Wall display")
+        assertTrue(device.waitFor(memberSettings, 0) { device.shownText(it, "This device is a Member display.") })
         assertTrue(
             "Before switching back, Wall mode explains its own hold",
             device.waitFor(memberSettings, 0) { device.shownText(it, wallHint) },
         )
         server.pageScript = """gocasaDisplay.send({type: "state", screen: "awake", cameraWake: true});"""
-        device.clickButton(memberSettings, "Apply mode")
+        device.clickButton(memberSettings, "Switch to Wall display")
 
         assertTrue(device.waitUntil(10_000) { device.resumed()?.let { it is WallDisplayActivity && it !== relaunched } == true })
         assertTrue(device.waitFor(device.resumed()!!) { device.find(it) { view -> view is WebView } != null })
@@ -285,6 +343,27 @@ class DisplaySettingsDeviceTest {
         assertEquals(31.0, settings.wakeSensitivity, 0.0)
         assertFalse(settings.realOff)
         assertEquals(2, server.pinChecks)
+    }
+
+    @Test
+    fun instantChangesConfirmTheyWereSaved() {
+        val wallSettings = device.launch(DisplaySettingsActivity::class.java)
+        device.enterAdminPin(wallSettings)
+        assertTrue(device.waitFor(wallSettings) { device.shownText(it, "Display mode") })
+        assertFalse(device.waitFor(wallSettings, 0) { device.shownText(it, "Saved") })
+        scrollTo(wallSettings, "Night mode black screen")
+        device.clickButton(wallSettings, if (settings.realOff) "Black overlay (screen stays on, at lowest brightness)" else "Real off (screen turns off)")
+        assertTrue("an instant change says it was saved", device.waitFor(wallSettings, 2_000) { device.shownText(it, "Saved") })
+        device.screenshot("settings-saved")
+        assertTrue("the confirmation goes away by itself", device.waitFor(wallSettings, 5_000) { !device.shownText(it, "Saved") })
+        device.finishAll()
+
+        settings.showMember(3)
+        val memberSettings = device.launch(DisplaySettingsActivity::class.java)
+        device.enterAdminPin(memberSettings)
+        assertTrue(device.waitFor(memberSettings) { device.shownText(it, "Bedtime and Wake time") })
+        toggle(memberSettings, "Night light")
+        assertTrue(device.waitFor(memberSettings, 2_000) { device.shownText(it, "Saved") })
     }
 
     @Test
@@ -306,32 +385,48 @@ class DisplaySettingsDeviceTest {
     }
 
     @Test
-    fun memberDetectsAnOutageWhileOpenAndCanPickAServerWithoutAPin() {
+    fun memberOutageOffersChangeServerOnlyBehindTheCornerHold() {
         settings.savedServer = SavedServer(null, "http://127.0.0.1:${server.port}/")
         settings.showMember(3)
         val member = launchDisplay()
         assertMemberPage(member, 3)
 
+        // While GoCasa answers, the PIN decides and there is no way around it.
+        val reachable = openWithCornerHold(member = true)
+        assertLocked(reachable)
+        assertTrue(device.waitFor(reachable) { device.shownText(it, "Admin") })
+        assertFalse(device.waitFor(reachable, 0) { device.shownText(it, "Change server") })
+        device.clickButton(reachable, "Back to display")
+        assertTrue(device.waitUntil(5_000) { reachable.isDestroyed && device.resumed() === member })
+
         server.down = true
         assertTrue("recovery appears without leaving the Member display",
-            device.waitFor(member) { device.shownText(it, "Change server") })
-        assertTrue(device.waitFor(member) { device.shownText(it, "GoCasa disconnected · retrying") })
+            device.waitFor(member) { device.shownText(it, "GoCasa disconnected · retrying") })
         assertMemberPage(member, 3)
+        assertFalse("anyone at the display can't change the server",
+            device.waitFor(member, 0) { device.shownText(it, "Change server") })
         device.screenshot("member-server-recovery")
+
+        // A PIN can't be checked during the outage, so the corner hold is the gate.
         val pin = openWithCornerHold(member = true)
         assertLocked(pin)
         assertTrue(device.waitFor(pin) { device.shownText(it, "Couldn’t check with GoCasa. Try again when it’s reachable.") })
-        device.clickButton(pin, "Back to display")
-        assertTrue(device.waitUntil(5_000) { pin.isDestroyed && device.resumed() === member })
-        server.down = false
-        assertTrue(device.waitFor(member) { !device.shownText(it, "Change server") })
-        assertMemberPage(member, 3)
-
-        server.down = true
-        assertTrue(device.waitFor(member) { device.shownText(it, "Change server") })
-        device.clickButton(member, "Change server")
+        device.screenshot("member-settings-unreachable")
+        device.clickButton(pin, "Change server")
         assertTrue(device.waitForResumed(ServerPickerActivity::class.java, 5_000) != null)
         assertEquals(0, server.pinChecks)
+    }
+
+    @Test
+    fun settingsOpenedWithoutTheCornerHoldNeverOfferChangeServer() {
+        server.down = true
+        // The Wall's update badge opens Display settings this way, with no corner hold.
+        val settingsScreen = device.launch(DisplaySettingsActivity::class.java)
+        assertLocked(settingsScreen)
+        assertTrue(device.waitFor(settingsScreen) {
+            device.shownText(it, "Couldn’t check with GoCasa. Try again when it’s reachable.")
+        })
+        assertFalse(device.waitFor(settingsScreen, 0) { device.shownText(it, "Change server") })
     }
 
     @Test
@@ -347,11 +442,11 @@ class DisplaySettingsDeviceTest {
         assertTrue(device.waitFor(member) { device.shownText(it, "GoCasa disconnected · retrying") })
         assertTrue(device.waitUntil(15_000) { server.memberPageFailures >= 2 })
         assertTrue(device.waitFor(member) { device.shownText(it, "GoCasa disconnected · retrying") })
-        assertTrue(device.waitFor(member) { device.shownText(it, "Change server") })
+        assertFalse(device.waitFor(member, 0) { device.shownText(it, "Change server") })
 
         server.memberPageDown = false
         assertMemberPage(member, 3)
-        assertFalse(device.waitFor(member, 0) { device.shownText(it, "Change server") })
+        assertFalse(device.waitFor(member, 0) { device.shownText(it, "GoCasa disconnected · retrying") })
     }
 
     @Test

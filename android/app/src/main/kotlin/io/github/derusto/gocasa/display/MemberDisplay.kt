@@ -32,8 +32,6 @@ internal class MemberDisplay(
     private val activity: Activity,
     settings: WallSettings,
     openSettings: () -> Unit,
-    pickServer: () -> Unit,
-    onOutageChanged: (Boolean) -> Unit,
     private val onBedtime: () -> Unit,
     private val holdingSettingsCorner: () -> Boolean,
 ) {
@@ -49,8 +47,7 @@ internal class MemberDisplay(
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val recovery = ServerRecovery(
-        activity, settings, ::serverReached, pickServer,
-        hasMemberPage = { committed || retained }, onMemberOutageChanged = onOutageChanged,
+        activity, settings, ::serverReached, hasMemberPage = { committed || retained },
     )
     private val snapshot = ImageView(activity).apply {
         visibility = View.GONE

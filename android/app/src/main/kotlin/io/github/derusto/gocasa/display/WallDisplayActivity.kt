@@ -77,9 +77,9 @@ class WallDisplayActivity : Activity() {
 
     private fun showMember() {
         CameraWakeService.stop(this)
-        memberNight = MemberNightDisplay(this, settings, ::pickServer)
+        memberNight = MemberNightDisplay(this, settings)
         member = MemberDisplay(
-            this, settings, ::openSettings, ::pickServer, memberNight::outageChanged, memberNight::startBedtime,
+            this, settings, { openSettings() }, memberNight::startBedtime,
         ) { corner.isHolding }
         showDisplay(memberNight.wrap(member.view))
     }
@@ -96,7 +96,7 @@ class WallDisplayActivity : Activity() {
             visibility = View.GONE
             isClickable = true // Consume touches while Night mode shows the black screen.
         }
-        recovery = ServerRecovery(this, settings, ::load, ::pickServer)
+        recovery = ServerRecovery(this, settings, ::load)
         updateBadge = UpdateBadge(this)
         showDisplay(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -124,11 +124,13 @@ class WallDisplayActivity : Activity() {
 
     private fun showDisplay(screen: View) {
         setContentView(screen)
-        corner = CornerGesture(screen, CORNER_DP * resources.displayMetrics.density, mode, ::openSettings)
+        corner = CornerGesture(screen, CORNER_DP * resources.displayMetrics.density, mode) { openSettings(cornerHold = true) }
     }
 
-    private fun openSettings() {
-        startActivity(Intent(this, DisplaySettingsActivity::class.java))
+    private fun openSettings(cornerHold: Boolean = false) {
+        startActivity(
+            Intent(this, DisplaySettingsActivity::class.java).putExtra(DisplaySettingsActivity.EXTRA_CORNER_HOLD, cornerHold),
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -176,10 +178,6 @@ class WallDisplayActivity : Activity() {
 
     private fun originOf(server: SavedServer?) = server?.let { WallBridge.originOf(Uri.parse(it.url)) }
 
-    private fun pickServer() {
-        startActivity(Intent(this, ServerPickerActivity::class.java))
-    }
-
     private inner class WallWebViewClient : WebViewClient() {
         private var failed = false
 
@@ -217,7 +215,6 @@ class WallDisplayActivity : Activity() {
     }
 
     override fun onPause() {
-        corner.stop()
         if (mode == DisplayMode.MEMBER) {
             CameraWakeService.forgetReleaseListener(resumeMember)
             member.pause()
@@ -227,6 +224,8 @@ class WallDisplayActivity : Activity() {
     }
 
     override fun onStop() {
+        // Not in onPause: a Camera wake relaunching this Wall pauses it briefly mid-hold.
+        corner.stop()
         visible = false
         super.onStop()
     }

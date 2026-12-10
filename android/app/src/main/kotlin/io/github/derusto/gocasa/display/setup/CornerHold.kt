@@ -14,6 +14,9 @@ internal class CornerHold(private val cornerSize: Float, private val mode: Displ
     private var corner: Corner? = null
     val isHolding: Boolean get() = corner != null
 
+    /** The held corner as (left, top), or null with no hold. */
+    val heldCorner: Pair<Boolean, Boolean>? get() = corner?.let { it.left to it.top }
+
     private class Corner(val left: Boolean, val top: Boolean, val width: Float, val height: Float)
 
     fun down(x: Float, y: Float, width: Float, height: Float): Action {

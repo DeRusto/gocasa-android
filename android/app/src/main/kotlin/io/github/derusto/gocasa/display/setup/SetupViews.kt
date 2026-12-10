@@ -10,30 +10,40 @@ import android.widget.TextView
 import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.R
 
-/** The words of one setup step, shared by First-run setup and Display settings. */
-internal class StepCopy(val title: Int, val body: Int, val loss: Int, val action: Int, val done: Int, val label: Int)
+/**
+ * The words of one setup step, shared by First-run setup and Display settings.
+ * [status] is the step's state in Display settings once it is done.
+ */
+internal class StepCopy(
+    val title: Int, val body: Int, val loss: Int, val action: Int, val done: Int, val label: Int, val status: Int,
+)
 
 internal val SetupStep.copy: StepCopy
     get() = when (this) {
         SetupStep.SERVER -> StepCopy(
             R.string.setup_server_title, R.string.setup_server_body, R.string.setup_server_loss,
             R.string.setup_server_action, R.string.setup_server_done, R.string.settings_step_server,
+            R.string.settings_status_connected,
         )
         SetupStep.HOME_APP -> StepCopy(
             R.string.setup_home_title, R.string.setup_home_body, R.string.setup_home_loss,
             R.string.setup_home_action, R.string.setup_home_done, R.string.settings_step_home,
+            R.string.settings_status_set,
         )
         SetupStep.DEVICE_ADMIN -> StepCopy(
             R.string.setup_admin_title, R.string.setup_admin_body, R.string.setup_admin_loss,
             R.string.setup_admin_action, R.string.setup_admin_done, R.string.settings_step_admin,
+            R.string.settings_status_allowed,
         )
         SetupStep.CAMERA -> StepCopy(
             R.string.setup_camera_title, R.string.setup_camera_body, R.string.setup_camera_loss,
             R.string.setup_camera_action, R.string.setup_camera_done, R.string.settings_step_camera,
+            R.string.settings_status_allowed,
         )
         SetupStep.LOCK_SCREEN -> StepCopy(
             R.string.setup_lock_title, R.string.setup_lock_body, R.string.setup_lock_loss,
             R.string.setup_lock_action, R.string.setup_lock_done, R.string.settings_step_lock,
+            R.string.settings_status_lock_none,
         )
     }
 
@@ -44,6 +54,13 @@ internal val DisplayMode.settingsHoldHint: Int
     get() = when (this) {
         DisplayMode.WALL -> R.string.settings_hold_wall
         DisplayMode.MEMBER -> R.string.settings_hold_member
+    }
+
+/** How to reach Display settings once this mode is on, said before switching to it. */
+internal val DisplayMode.afterSwitchHint: Int
+    get() = when (this) {
+        DisplayMode.WALL -> R.string.settings_after_switch_wall
+        DisplayMode.MEMBER -> R.string.settings_after_switch_member
     }
 
 /** What the person calls this device's display, for words shared by both modes. */

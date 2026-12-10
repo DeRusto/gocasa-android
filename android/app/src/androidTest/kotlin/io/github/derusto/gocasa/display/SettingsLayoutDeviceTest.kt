@@ -15,6 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -79,9 +80,16 @@ class SettingsLayoutDeviceTest {
     }
 
     @Test
-    fun updatesAreReachableWithoutScrolling() {
+    fun updateBadgeOpensSettingsAtTheUpdates() {
         settings.showMember(3)
-        val screen = openSettings()
+        val screen = device.launch(
+            DisplaySettingsActivity::class.java,
+            android.content.Intent(context, DisplaySettingsActivity::class.java)
+                .putExtra(DisplaySettingsActivity.EXTRA_SECTION, DisplaySettingsActivity.SECTION_UPDATES),
+        )
+        device.enterAdminPin(screen)
+        assertTrue(device.waitFor(screen) { device.shownText(it, "Display mode") })
+        Thread.sleep(500)
         var bottom = 0
         var viewport = 0
         device.instrumentation.runOnMainSync {
@@ -94,7 +102,48 @@ class SettingsLayoutDeviceTest {
             bottom = location[1] + button.height - scrollLocation[1]
             viewport = scroll.height
         }
-        assertTrue("Check now ($bottom) is inside the first screen ($viewport)", bottom <= viewport)
+        assertTrue("Check now ($bottom) is on screen ($viewport)", bottom in 1..viewport)
+    }
+
+    @Test
+    fun wallSectionsComeInOrderOfUse() {
+        assertOrder(openSettings(), "Night mode black screen", "Server and permissions", "Display mode", "Version and updates")
+    }
+
+    @Test
+    fun memberSectionsComeInOrderOfUse() {
+        settings.showMember(3)
+        assertOrder(openSettings(), "Bedtime and Wake time", "Server and permissions", "Display mode", "Version and updates")
+    }
+
+    @Test
+    fun homeScreenSwitchIsOneControlInServerAndPermissions() {
+        val screen = openSettings()
+        var labels = 0
+        device.instrumentation.runOnMainSync {
+            fun walk(view: View) {
+                if (view is TextView && view.isShown && view.text.toString() == "Act as the home screen") labels++
+                if (view is ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
+            }
+            walk(screen.window.decorView)
+        }
+        assertEquals("one label for the one control", 1, labels)
+        assertOrder(screen, "Server and permissions", "Act as the home screen", "Display mode")
+    }
+
+    /** The texts sit top to bottom in this order on the settings page. */
+    private fun assertOrder(screen: Activity, vararg texts: String) {
+        val tops = mutableListOf<Int>()
+        device.instrumentation.runOnMainSync {
+            val scroll = device.find(screen.window.decorView) { it is ScrollView } as ScrollView
+            for (text in texts) {
+                val view = checkNotNull(device.find(scroll) { it is TextView && it.isShown && it.text.toString() == text }) { text }
+                val location = IntArray(2)
+                view.getLocationInWindow(location)
+                tops += location[1] + scroll.scrollY
+            }
+        }
+        assertEquals("${texts.toList()} at $tops", tops.sorted(), tops)
     }
 
     @Test

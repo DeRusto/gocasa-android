@@ -4,9 +4,11 @@ import android.view.View
 import android.webkit.WebView
 import android.widget.Button
 import io.github.derusto.gocasa.display.server.SavedServer
+import io.github.derusto.gocasa.display.server.ServerDiscovery
 import java.net.ServerSocket
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -26,6 +28,8 @@ class ServerDiscoveryDeviceTest {
         // These tests are about the Wall after setup, so setup mustn't open over it.
         settings.setupFinished = true
         device.holdHomeRole()
+        // Stand-in servers only: a real GoCasa on this network must not show up in the picker.
+        ServerDiscovery.serviceType = TEST_SERVICE_TYPE
     }
 
     @After
@@ -33,6 +37,7 @@ class ServerDiscoveryDeviceTest {
         device.finishAll()
         servers.forEach(FakeGoCasa::close)
         settings.savedServer = null
+        ServerDiscovery.serviceType = REAL_SERVICE_TYPE
     }
 
     @Test
@@ -76,6 +81,10 @@ class ServerDiscoveryDeviceTest {
         settings.savedServer = SavedServer("GoCasa Gone", "http://127.0.0.1:${unusedPort()}/")
         val wall = launch(WallDisplayActivity::class.java)
         assertTrue(waitFor(wall, 30_000) { shownText(it, "Can't reach GoCasa") && shownText(it, "Trying to reconnect to GoCasa…") })
+        // The fix is behind the corner hold, so the screen says how to reach it instead of offering it to anyone.
+        assertTrue(shownText(wall.window.decorView, "To open Display settings, hold any corner for 5 seconds."))
+        assertTrue("names the server and the last try", showsLastTry(wall, "GoCasa Gone"))
+        assertFalse(shownText(wall.window.decorView, "Change server"))
         screenshot("wall-cant-reach")
     }
 
@@ -85,6 +94,7 @@ class ServerDiscoveryDeviceTest {
         settings.savedServer = SavedServer(null, "http://127.0.0.1:${proxied.port}/")
         val wall = launch(WallDisplayActivity::class.java)
         assertTrue("502 shows Can't reach", waitFor(wall, 30_000) { shownText(it, "Can't reach GoCasa") })
+        assertTrue("a server without a name is named by its address", showsLastTry(wall, "http://127.0.0.1:${proxied.port}/"))
 
         proxied.down = false
         assertTrue("the retry brings the Wall back", waitFor(wall, 30_000) { root ->
@@ -104,9 +114,18 @@ class ServerDiscoveryDeviceTest {
 
     private fun shownText(root: View, text: String) = device.shownText(root, text)
 
+    private fun showsLastTry(activity: android.app.Activity, server: String) = waitFor(activity, 5_000) { root ->
+        find(root) { it is android.widget.TextView && it.isShown && it.text.startsWith("$server · last tried ") } != null
+    }
+
     private fun find(view: View, match: (View) -> Boolean) = device.find(view, match)
 
     private fun unusedPort() = ServerSocket(0).use { it.localPort }
 
     private fun screenshot(name: String) = device.screenshot(name)
+
+    private companion object {
+        const val REAL_SERVICE_TYPE = "_gocasa._tcp"
+        const val TEST_SERVICE_TYPE = "_gocasatest._tcp"
+    }
 }
