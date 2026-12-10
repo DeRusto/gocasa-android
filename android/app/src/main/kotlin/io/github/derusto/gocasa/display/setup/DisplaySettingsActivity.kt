@@ -5,11 +5,8 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
-import android.widget.TextView
 import io.github.derusto.gocasa.display.DisplayMode
 import io.github.derusto.gocasa.display.R
 import io.github.derusto.gocasa.display.WallSettings
@@ -34,9 +31,6 @@ class DisplaySettingsActivity : Activity() {
     private val memberLoader = Executors.newSingleThreadExecutor()
     private var memberDialog: AlertDialog? = null
     private var memberSection: MemberSettingsSection? = null
-    private var homeLauncherSwitch: Switch? = null
-    private var homeLauncherWarning: TextView? = null
-    private var changingHomeLauncher = false
     private var homeRoleRequested = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,11 +70,11 @@ class DisplaySettingsActivity : Activity() {
         val pad = dp(24)
         setPadding(pad, dp(16), pad, pad)
         titleBar()
-        homeLauncherControl()
-        modeSwitch()
-        updates.addTo(this)
+        // Most-used first: this mode's own controls, then fixes, then the rare mode switch and updates.
         if (settings.displayMode == DisplayMode.MEMBER) {
             memberSection = MemberSettingsSection(this@DisplaySettingsActivity, settings, saved::show).also { it.addTo(this) }
+        } else {
+            wallControls = WallControlsSection(this@DisplaySettingsActivity, settings, ::showSteps, saved::show).also { it.addTo(this) }
         }
         steps = ServerPermissionsSection(
             this@DisplaySettingsActivity,
@@ -90,30 +84,17 @@ class DisplaySettingsActivity : Activity() {
                 homeRoleRequested = true
                 DeviceSetup.fix(this@DisplaySettingsActivity, SetupStep.HOME_APP)
             },
+            ::setHomeLauncher,
         ).also { it.addTo(this) }
-        if (settings.displayMode == DisplayMode.WALL) {
-            wallControls = WallControlsSection(this@DisplaySettingsActivity, settings, ::showSteps, saved::show).also { it.addTo(this) }
-        }
+        modeSwitch()
+        updates.addTo(this)
     }
 
-    private fun LinearLayout.homeLauncherControl() {
-        sectionTitle(R.string.settings_home_launcher, top = 8)
-        homeLauncherSwitch = Switch(context).apply {
-            text = getString(R.string.settings_home_launcher)
-            isChecked = DeviceSetup.homeLauncherEnabled(this@DisplaySettingsActivity)
-            setOnCheckedChangeListener { _, enabled ->
-                if (changingHomeLauncher) return@setOnCheckedChangeListener
-                DeviceSetup.setHomeLauncherEnabled(this@DisplaySettingsActivity, enabled)
-                if (enabled) {
-                    homeRoleRequested = true
-                    DeviceSetup.requestHomeRole(this@DisplaySettingsActivity)
-                } else homeRoleRequested = false
-                showSteps()
-            }
-        }.also(::addView)
-        homeLauncherWarning = text(size = 16f, top = 0, value = getString(R.string.settings_home_launcher_off_warning)).apply {
-            shown(!DeviceSetup.homeLauncherEnabled(this@DisplaySettingsActivity))
-        }
+    private fun setHomeLauncher(enabled: Boolean) {
+        DeviceSetup.setHomeLauncherEnabled(this, enabled)
+        homeRoleRequested = enabled
+        if (enabled) DeviceSetup.requestHomeRole(this)
+        showSteps()
     }
 
     /** The title with Back to display beside it, so leaving never needs a scroll to the end. */
@@ -246,13 +227,6 @@ class DisplaySettingsActivity : Activity() {
     private fun showSteps() {
         if (!unlocked) return
         val status = DeviceSetup.status(this)
-        homeLauncherSwitch?.let {
-            changingHomeLauncher = true
-            val enabled = DeviceSetup.homeLauncherEnabled(this)
-            it.isChecked = enabled
-            homeLauncherWarning?.shown(!enabled)
-            changingHomeLauncher = false
-        }
         steps.refresh(status)
         wallControls?.refresh(status)
     }
