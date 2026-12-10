@@ -339,6 +339,18 @@ class DisplaySettingsDeviceTest {
     }
 
     @Test
+    fun settingsOpenedWithoutTheCornerHoldNeverOfferChangeServer() {
+        server.down = true
+        // The Wall's update badge opens Display settings this way, with no corner hold.
+        val settingsScreen = device.launch(DisplaySettingsActivity::class.java)
+        assertLocked(settingsScreen)
+        assertTrue(device.waitFor(settingsScreen) {
+            device.shownText(it, "Couldn’t check with GoCasa. Try again when it’s reachable.")
+        })
+        assertFalse(device.waitFor(settingsScreen, 0) { device.shownText(it, "Change server") })
+    }
+
+    @Test
     fun recoveryStaysAvailableWhenThePageFailsButHealthStillAnswers() {
         settings.showMember(3)
         val member = launchDisplay()

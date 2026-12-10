@@ -79,7 +79,7 @@ class WallDisplayActivity : Activity() {
         CameraWakeService.stop(this)
         memberNight = MemberNightDisplay(this, settings)
         member = MemberDisplay(
-            this, settings, ::openSettings, memberNight::startBedtime,
+            this, settings, { openSettings() }, memberNight::startBedtime,
         ) { corner.isHolding }
         showDisplay(memberNight.wrap(member.view))
     }
@@ -124,11 +124,13 @@ class WallDisplayActivity : Activity() {
 
     private fun showDisplay(screen: View) {
         setContentView(screen)
-        corner = CornerGesture(screen, CORNER_DP * resources.displayMetrics.density, mode, ::openSettings)
+        corner = CornerGesture(screen, CORNER_DP * resources.displayMetrics.density, mode) { openSettings(cornerHold = true) }
     }
 
-    private fun openSettings() {
-        startActivity(Intent(this, DisplaySettingsActivity::class.java))
+    private fun openSettings(cornerHold: Boolean = false) {
+        startActivity(
+            Intent(this, DisplaySettingsActivity::class.java).putExtra(DisplaySettingsActivity.EXTRA_CORNER_HOLD, cornerHold),
+        )
     }
 
     override fun onNewIntent(intent: Intent) {

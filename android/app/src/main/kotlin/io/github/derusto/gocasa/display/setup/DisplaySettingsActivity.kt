@@ -49,7 +49,9 @@ class DisplaySettingsActivity : Activity() {
 
     private fun showPinGate() {
         serverUrl = settings.savedServer?.url
-        val pinGate = AdminPinGate(this, serverUrl?.let(::GoCasaApi), ::unlock, ::finish, onChangeServer = ::changeServer)
+        // Only the corner hold gates Change server when no PIN can be checked; the update badge doesn't.
+        val changeServer = if (intent.getBooleanExtra(EXTRA_CORNER_HOLD, false)) ::changeServer else null
+        val pinGate = AdminPinGate(this, serverUrl?.let(::GoCasaApi), ::unlock, ::finish, onChangeServer = changeServer)
         gate = pinGate
         setContentView(pinGate.view)
     }
@@ -291,6 +293,9 @@ class DisplaySettingsActivity : Activity() {
     companion object {
         /** Which section to open at: [SECTION_UPDATES]. */
         const val EXTRA_SECTION = "section"
+
+        /** Set when the corner hold opened Display settings. */
+        const val EXTRA_CORNER_HOLD = "cornerHold"
         const val SECTION_UPDATES = "updates"
     }
 }
