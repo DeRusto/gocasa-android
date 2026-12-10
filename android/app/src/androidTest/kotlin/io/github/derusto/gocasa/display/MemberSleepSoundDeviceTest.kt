@@ -5,12 +5,18 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Bundle
 import android.os.PowerManager
 import android.util.Log
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
+import android.widget.SeekBar
+import android.widget.Spinner
+import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.derusto.gocasa.display.server.SavedServer
+import io.github.derusto.gocasa.display.setup.DisplaySettingsActivity
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -62,6 +68,53 @@ class MemberSleepSoundDeviceTest {
         context.getSharedPreferences("wall", Context.MODE_PRIVATE).edit().clear().commit()
         device.shell("cmd media_session volume --stream 3 --set $originalMediaVolume")
         device.shell("cmd media_session volume --stream 4 --set $originalAlarmVolume")
+    }
+
+    @Test
+    fun settingsPreviewTheAlarmAndSleepSoundAtTheirVolumes() {
+        val screen = device.launch(DisplaySettingsActivity::class.java)
+        device.enterAdminPin(screen)
+        assertTrue(device.waitFor(screen) { device.shownText(it, "Bedtime and Wake time") })
+        // Both volumes read as percentages; the sleep volume shows once a sound is chosen.
+        fun showsPercent(kind: String) = device.waitFor(screen) { root ->
+            device.find(root) { it is TextView && it.isShown && Regex("""$kind volume · \d+%""").matches(it.text) } != null
+        }
+        assertTrue("alarm volume in percent", showsPercent("Alarm"))
+
+        // Releasing the alarm volume plays a short sample at that volume, then stops.
+        device.instrumentation.runOnMainSync {
+            val label = device.find(screen.window.decorView) { it is TextView && it.text.startsWith("Alarm volume") } as TextView
+            val slider = screen.findViewById<SeekBar>(label.labelFor)
+            val args = Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 2f) }
+            slider.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, args)
+        }
+        assertTrue("alarm sample plays", device.waitUntil(3_000, ::alarmPlaying))
+        assertTrue("alarm sample stops by itself", device.waitUntil(5_000) { !alarmPlaying() })
+
+        // Choosing a sleep sound plays a few seconds of it, then stops.
+        device.instrumentation.runOnMainSync {
+            (device.find(screen.window.decorView) { it is Spinner } as Spinner).setSelection(SleepSound.RAIN.ordinal)
+        }
+        assertTrue("sleep sound preview plays", device.waitUntil(3_000, ::sleepPlaying))
+        assertTrue("sleep volume in percent", showsPercent("Sleep sound"))
+        assertTrue("sleep sound preview stops by itself", device.waitUntil(6_000) { !sleepPlaying() })
+    }
+
+    @Test
+    fun settingsStaySilentDuringNightMode() {
+        val now = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
+        val night = MemberSchedule(bedtime = now.minusHours(1), wakeTime = now.plusHours(2), alarm = false)
+        save(MemberSettings(night, night))
+        val screen = device.launch(DisplaySettingsActivity::class.java)
+        device.enterAdminPin(screen)
+        assertTrue(device.waitFor(screen) { device.shownText(it, "Bedtime and Wake time") })
+        device.instrumentation.runOnMainSync {
+            val label = device.find(screen.window.decorView) { it is TextView && it.text.startsWith("Alarm volume") } as TextView
+            val slider = screen.findViewById<SeekBar>(label.labelFor)
+            val args = Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 2f) }
+            slider.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, args)
+        }
+        assertFalse("no alarm sample at night", device.waitUntil(2_000, ::alarmPlaying))
     }
 
     @Test

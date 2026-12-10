@@ -27,6 +27,7 @@ internal class MemberSettingsSection(
     private val onSaved: () -> Unit,
 ) {
     private var timePicker: TimePickerDialog? = null
+    private val preview = VolumePreview(activity, settings)
 
     fun addTo(parent: LinearLayout) = with(parent) {
         val saved = settings.memberSettings
@@ -65,6 +66,7 @@ internal class MemberSettingsSection(
     }
 
     fun close() {
+        preview.stop()
         timePicker?.dismiss()
         timePicker = null
     }
@@ -151,7 +153,10 @@ internal class MemberSettingsSection(
                 override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) {
                     val saved = settings.memberSettings
                     val sound = sounds[position]
-                    if (sound != saved.sleepSound) saveSettings(saved.copy(sleepSound = sound))
+                    if (sound != saved.sleepSound) {
+                        saveSettings(saved.copy(sleepSound = sound))
+                        preview.sleepSoon(sound, saved.sleepVolume)
+                    }
                     volume.shown(sound != SleepSound.OFF)
                 }
 
@@ -177,6 +182,7 @@ internal class MemberSettingsSection(
                 override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
                     if (!fromUser) return
                     saveSettings(settings.memberSettings.copy(sleepVolume = value))
+                    preview.sleepSoon(settings.memberSettings.sleepSound, value)
                     showVolume(valueLabel, value)
                 }
 
@@ -198,14 +204,15 @@ internal class MemberSettingsSection(
             min = audio.getStreamMinVolume(stream)
             max = audio.getStreamMaxVolume(stream)
             progress = audio.getStreamVolume(stream)
-            showAlarmVolume(label, progress, max)
+            showAlarmVolume(label, progress, min, max)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
                     if (fromUser) {
                         audio.setStreamVolume(stream, value, 0)
                         onSaved()
+                        preview.alarmSoon()
                     }
-                    showAlarmVolume(label, value, bar.max)
+                    showAlarmVolume(label, value, bar.min, bar.max)
                 }
 
                 override fun onStartTrackingTouch(bar: SeekBar) = Unit
@@ -216,8 +223,10 @@ internal class MemberSettingsSection(
         }, context.sliderParams())
     }
 
-    private fun showAlarmVolume(label: TextView, value: Int, max: Int) {
-        label.text = activity.getString(R.string.member_alarm_volume_value, value, max)
+    /** In percent, like the sleep volume, whatever steps the device's alarm stream has. */
+    private fun showAlarmVolume(label: TextView, value: Int, min: Int, max: Int) {
+        val percent = if (max > min) (value - min) * 100 / (max - min) else 0
+        label.text = activity.getString(R.string.member_alarm_volume_value, percent)
     }
 
     private fun showVolume(label: TextView, value: Int) {
