@@ -16,6 +16,7 @@
     <string name="picker_redirected">%1$s sends GoCasa somewhere else. Type its full address, such as https://casa.example.com.</string>
     <string name="unreachable_title">Can\'t reach GoCasa</string>
     <string name="unreachable_retrying">Trying to reconnect to GoCasa…</string>
+    <string name="unreachable_last_try">%1$s · last tried %2$s</string>
     <!-- First-run setup -->
     <string name="setup_welcome_title">Welcome to GoCasa Display</string>
     <string name="setup_welcome_body">Connect to your GoCasa server, then allow what the %1$s needs. Each optional step says what you lose if you skip it.</string>
