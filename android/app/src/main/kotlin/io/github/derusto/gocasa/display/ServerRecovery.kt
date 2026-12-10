@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -15,6 +16,7 @@ import io.github.derusto.gocasa.display.server.ReconnectEpisode
 import io.github.derusto.gocasa.display.server.SavedServer
 import io.github.derusto.gocasa.display.server.ServerDiscovery
 import io.github.derusto.gocasa.display.server.ServerReconnect
+import java.util.Date
 import java.util.concurrent.Executors
 
 /**
@@ -39,6 +41,7 @@ internal class ServerRecovery(
     private var checking = false
     private var attempting = false
     private lateinit var retrying: TextView
+    private lateinit var lastTry: TextView
 
     /** The "Can't reach GoCasa" screen, hidden until a quiet reconnect fails. */
     val cantReachScreen: View = LinearLayout(activity).apply {
@@ -56,8 +59,14 @@ internal class ServerRecovery(
             setTextColor(Color.LTGRAY)
             textSize = 22f
             gravity = Gravity.CENTER
-            val dp = activity.resources.displayMetrics.density
-            setPadding(0, (12 * dp).toInt(), 0, (24 * dp).toInt())
+            setPadding(0, activity.dp(12), 0, 0)
+        }.also { addView(it, centered()) }
+        // Which server and when, so a wrong saved address can be told from a GoCasa that's down.
+        lastTry = TextView(activity).apply {
+            setTextColor(Color.LTGRAY)
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(0, activity.dp(4), 0, activity.dp(24))
         }.also { addView(it, centered()) }
         addView(TextView(activity).apply {
             setText(settings.displayMode.settingsHoldHint)
@@ -158,6 +167,8 @@ internal class ServerRecovery(
     private fun showCantReach() {
         val saved = settings.savedServer ?: return
         retrying.setText(R.string.unreachable_retrying)
+        val time = DateFormat.getTimeFormat(activity).format(Date())
+        lastTry.text = activity.getString(R.string.unreachable_last_try, saved.name ?: saved.url, time)
         val keepPage = hasMemberPage?.invoke() == true
         cantReachScreen.visibility = if (keepPage) View.GONE else View.VISIBLE
         memberBanner?.visibility = if (keepPage) View.VISIBLE else View.GONE
