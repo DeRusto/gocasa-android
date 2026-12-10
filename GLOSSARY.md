@@ -28,9 +28,9 @@ _Avoid_: Sleep, do not disturb, off hours
 A Wall display waking when its camera sees motion.
 _Avoid_: Motion waking, motion detection, presence
 
-**Wake sensitivity**:
-How much motion the camera must see before a Camera wake. Set per device in Display settings.
-_Avoid_: Threshold, motion level, trigger level
+**Movement needed to wake**:
+How much motion the camera must see before a Camera wake. Set per device in Display settings. More means less sensitive. Code and stored settings call it `wakeSensitivity`.
+_Avoid_: Wake sensitivity (its slider runs the other way), threshold, motion level, trigger level
 
 **Bridge**:
 The channel between GoCasa's page and the Display app on the same device. The page reports what it is showing, and the app reports a Camera wake. GoCasa's server never contacts the Display app directly.
